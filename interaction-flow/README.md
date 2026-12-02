@@ -8,7 +8,7 @@
 
 ## 安装
 
-需要 Python 3.9 或以上版本，以及 Codex、Claude Code 或 DSH。安装和 SVG 渲染只使用 Python 标准库，不下载依赖。
+需要 Python 3.9 或以上版本，以及 Codex、Claude Code、DSH 或 Antigravity。安装和 SVG 渲染只使用 Python 标准库，不下载依赖。
 
 安装由技能总仓库根目录的 `manage.py` 完成（本包不再单独提供安装脚本）：
 
@@ -25,15 +25,18 @@ python3 manage.py check --platform all
 | Codex | `~/.codex/skills/interaction-flow/` | `$interaction-flow` |
 | Claude Code | `~/.claude/skills/interaction-flow/` | `/interaction-flow` |
 | DSH | `${DSH_HOME:-~/.dsh}/skills/interaction-flow/` | `/interaction-flow` |
+| Antigravity | `~/.gemini/config/skills/interaction-flow/` | 自然语言 / 技能名 |
 
 只装一个技能或一个平台：
 
 ```bash
 python3 manage.py sync interaction-flow --platform dsh
 python3 manage.py check interaction-flow --platform dsh
+python3 manage.py sync interaction-flow --platform antigravity
+python3 manage.py check interaction-flow --platform antigravity
 ```
 
-支持 `CODEX_HOME`、`CLAUDE_CONFIG_DIR` 和 `DSH_HOME`；也可用 `--codex-root`、`--claude-root`、`--dsh-root` 指定配置根目录，脚本会在其下创建 `skills/interaction-flow/`。
+支持 `CODEX_HOME`、`CLAUDE_CONFIG_DIR` 和 `DSH_HOME`；也可用 `--codex-root`、`--claude-root`、`--dsh-root`、`--antigravity-root` 指定配置根目录，脚本会在其下创建 `skills/interaction-flow/`。
 
 源项目与安装副本分开保存。安装器只替换本技能目录，不修改全局 `AGENTS.md`、`CLAUDE.md` 或其他技能；更新前先备份，目录替换失败时整体回滚。安装后在新会话中使用。
 

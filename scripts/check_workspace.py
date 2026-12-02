@@ -30,7 +30,7 @@ def manager_config():
 def check_installations():
     with tempfile.TemporaryDirectory(prefix='agent-skills-check-') as directory:
         scratch = Path(directory)
-        roots = {name: scratch / name for name in ['codex', 'claude', 'zcode', 'dsh']}
+        roots = {name: scratch / name for name in ['codex', 'claude', 'zcode', 'dsh', 'antigravity']}
         options = ['--state-dir', str(scratch / 'state')]
         for platform, path in roots.items():
             options.extend([f'--{platform}-root', str(path)])

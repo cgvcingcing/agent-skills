@@ -23,6 +23,7 @@ python3 manage.py check --platform all
 | Codex | `${CODEX_HOME:-~/.codex}/skills/spec2testplan` | `$spec2testplan` |
 | Claude Code | `${CLAUDE_CONFIG_DIR:-~/.claude}/skills/spec2testplan` | `/spec2testplan` |
 | DSH | `${DSH_HOME:-~/.dsh}/skills/spec2testplan` | `/spec2testplan` |
+| Antigravity | `~/.gemini/config/skills/spec2testplan` | 自然语言 / 技能名 |
 
 安装后在新会话中调用。各端使用同一份 `SKILL.md` 和脚本；具体设计文字可能随模型与输入变化。安装器仅管理本技能目录，不修改全局 `AGENTS.md`、`CLAUDE.md` 或其他技能，也不自动安装 `doc-to-html`（它只是推荐依赖）。
 
@@ -30,10 +31,11 @@ python3 manage.py check --platform all
 
 ```bash
 python3 manage.py sync spec2testplan --platform dsh
+python3 manage.py sync spec2testplan --platform antigravity
 python3 manage.py restore BACKUP_ID
 ```
 
-支持 `--codex-root DIR`、`--claude-root DIR`、`--dsh-root DIR` 指定配置根目录。源项目目录与安装副本分开保存，安装前会先备份。
+支持 `--codex-root DIR`、`--claude-root DIR`、`--dsh-root DIR`、`--antigravity-root DIR` 指定配置根目录。源项目目录与安装副本分开保存，安装前会先备份。
 
 ## 使用
 

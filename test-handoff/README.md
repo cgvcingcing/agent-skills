@@ -22,11 +22,12 @@ python3 manage.py sync --platform all
 python3 manage.py check --platform all
 ```
 
-默认安装到 `~/.claude/skills/test-handoff`、`${CODEX_HOME:-~/.codex}/skills/test-handoff` 和 `${DSH_HOME:-~/.dsh}/skills/test-handoff`。安装副本包含同一套技能正文、脚本和模板。安装器仅更新自己管理的目录，不修改全局配置。
+默认安装到 `~/.claude/skills/test-handoff`、`${CODEX_HOME:-~/.codex}/skills/test-handoff`、`${DSH_HOME:-~/.dsh}/skills/test-handoff` 和 `~/.gemini/config/skills/test-handoff`。安装副本包含同一套技能正文、脚本和模板。安装器仅更新自己管理的目录，不修改全局配置。
 
 ```bash
-python3 manage.py sync test-handoff --platform dsh   # 只装一端
-python3 manage.py restore BACKUP_ID                  # 回滚一次安装
+python3 manage.py sync test-handoff --platform dsh          # 只装一端
+python3 manage.py sync test-handoff --platform antigravity  # 只装 Antigravity
+python3 manage.py restore BACKUP_ID                         # 回滚一次安装
 ```
 
 ## 使用

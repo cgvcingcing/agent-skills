@@ -4,7 +4,7 @@
 
 大图由转换脚本统一提供独立预览，默认适应屏幕，支持缩放、拖动、原尺寸和关闭。无需在正文图片框内手工加入原尺寸滚动开关。
 
-核心转换是确定性脚本 `scripts/md2html.py`，因此 **Claude Code、Codex、ZCode、DSH 四端行为完全一致**——agent 只负责收集输入、读图转写、组织 markdown，排版一律交给脚本。各平台如何装配与寻路由 [PROTOCOL.md](PROTOCOL.md) 契约约束。
+核心转换是确定性脚本 `scripts/md2html.py`，因此 **Claude Code、Codex、ZCode、DSH、Antigravity 五端行为完全一致**——agent 只负责收集输入、读图转写、组织 markdown，排版一律交给脚本。各平台如何装配与寻路由 [PROTOCOL.md](PROTOCOL.md) 契约约束。
 
 ## 项目结构
 
@@ -40,6 +40,7 @@ python3 manage.py check     # 校验安装副本与源码一致
 | Claude Code | `~/.claude/skills/doc-to-html/SKILL.md` | 同目录 `scripts/` |
 | ZCode | `~/.zcode/skills/doc-to-html/SKILL.md` | 同目录 `scripts/` |
 | DSH | `~/.dsh/skills/doc-to-html/SKILL.md` | 同目录 `scripts/` |
+| Antigravity | `~/.gemini/config/skills/doc-to-html/SKILL.md` | 同目录 `scripts/` |
 | Codex 原生 skill | `~/.codex/skills/doc-to-html/SKILL.md` | 同目录 `scripts/` |
 | Codex 兼容 prompt | `~/.codex/prompts/doc-to-html.md` | 同级 `doc-to-html/scripts/` |
 

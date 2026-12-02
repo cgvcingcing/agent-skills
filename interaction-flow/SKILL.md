@@ -12,6 +12,7 @@ description: 依据需求方案、PRD、原型和截图，按用户目的梳理�
 - Codex：`$interaction-flow 根据这份需求方案梳理交互闭环，生成泳道图。`
 - Claude Code：`/interaction-flow 根据这份需求方案梳理交互闭环，生成泳道图。`
 - DSH：`/interaction-flow 根据这份需求方案梳理交互闭环，生成泳道图。`
+- Antigravity：直接说“根据这份需求方案梳理交互闭环，生成泳道图”，或点名 `interaction-flow` 技能触发。
 - 各端均可通过自然语言提出同类请求。相对输入和输出路径按用户当前业务项目目录解析。
 - 技能资源相对正在读取的本 `SKILL.md` 定位。执行脚本时先确定该文件的实际父目录，再使用其中的 `scripts/render_flow.py`；用户项目目录不需要存在同名脚本。
 

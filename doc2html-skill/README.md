@@ -1,6 +1,6 @@
 # doc2html-skill
 
-把 Markdown、需求文档或方案截图转换为本地 HTML。Codex、Claude Code 和 ZCode 共用转换脚本；文档提取与截图转写由 agent 完成。
+把 Markdown、需求文档或方案截图转换为本地 HTML。Codex、Claude Code、ZCode、DSH 和 Antigravity 共用转换脚本；文档提取与截图转写由 agent 完成。
 
 图片在正文中显示缩略图。点击图片或“查看大图”，可在整个浏览器窗口里查看、缩放和拖动；打开时自动适应屏幕，关闭或按 Esc 回到文档。
 
@@ -14,7 +14,7 @@ python3 manage.py sync --platform all
 python3 manage.py check --platform all
 ```
 
-安装后打开新的 agent 会话。Codex 原生入口为 `~/.codex/skills/doc-to-html/`，Claude Code 为 `~/.claude/skills/doc-to-html/`，DSH 为 `${DSH_HOME:-~/.dsh}/skills/doc-to-html/`。Codex 旧提示词入口保留兼容；自定义 `CODEX_HOME` 时，Codex 安装目录跟随该设置。
+安装后打开新的 agent 会话。Codex 原生入口为 `~/.codex/skills/doc-to-html/`，Claude Code 为 `~/.claude/skills/doc-to-html/`，DSH 为 `${DSH_HOME:-~/.dsh}/skills/doc-to-html/`，Antigravity 为 `~/.gemini/config/skills/doc-to-html/`。Codex 旧提示词入口保留兼容；自定义 `CODEX_HOME` 时，Codex 安装目录跟随该设置。
 
 ## 快捷调用
 

@@ -22,7 +22,7 @@ import uuid
 RECEIPT = '.skill-manager.json'
 IGNORED = {'.git', '.idea', '.DS_Store', '__pycache__', '_vendor', '.venv', 'node_modules'}
 MANAGER = 'local-agent-skills'
-PLATFORMS = ['codex', 'claude', 'zcode', 'dsh']
+PLATFORMS = ['codex', 'claude', 'zcode', 'dsh', 'antigravity']
 
 
 def timestamp():
@@ -598,10 +598,10 @@ def main(argv=None):
         if args.json:
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif 'installations' in result:
-            print(f'{"SKILL":24} {"PLATFORM":8} {"STATUS":18} {"SOURCE":14} TARGET')
+            print(f'{"SKILL":24} {"PLATFORM":12} {"STATUS":18} {"SOURCE":14} TARGET')
             for item in result['installations']:
                 source = item['source']['commit'][:9] + ('+dirty' if item['source']['dirty'] else '')
-                print(f'{item["name"]:24} {item["platform"]:8} {item["status"]:18} {source:14} {item["target"]}')
+                print(f'{item["name"]:24} {item["platform"]:12} {item["status"]:18} {source:14} {item["target"]}')
             for item in result['dependencies']:
                 print(f'Dependency: {item["skill"]} -> {item["name"]} ({item["platform"]}, {item["kind"]}, {item["status"]})')
         elif 'skills' in result:
