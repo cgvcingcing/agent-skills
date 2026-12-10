@@ -12,7 +12,10 @@ description: 从 PRD、需求变更、原型图、截图或零散说明中深度
 - Codex：`$extract-test-points 根据 docs/需求.md 和 docs/原型.png 提炼测试点`
 - Claude Code / DSH：`/extract-test-points 分析当前需求改动，重点查漏边界和异常测试点`
 - Antigravity：直接说“帮我把这份需求和截图提炼成测试点”，或点名 `extract-test-points`
-- **路径规则**：脚本与参考文档相对正在读取的本 `SKILL.md` 定位；需求输入和报告输出按当前项目工作目录解析，**不要求把文件搬运到固定 `workspace/` 目录**。默认在第一个输入文件旁输出 `<原名>.testpoints.md`（若输入为对话纯文本，则输出到用户指定目录或当前目录），遵循用户指定路径。
+- **强约束：树外输出与仓库零污染（Out-of-Tree Output）**：
+  - 脚本与参考文档相对正在读取的本 `SKILL.md` 只读定位；输入材料直接按用户提供的路径读取，**不要求搬运到固定 `workspace/` 目录**。
+  - **最终产物只写入用户本次明确指定的输出路径/目录**；若用户未指定输出位置，**必须先向用户确认目标路径**，严禁默认把测试点清单、JSON、图表或任何中间文件写入当前项目、代码仓库、技能源码仓或技能安装目录。
+  - 所有过程文件（如 `testpoints.json`、临时 `.mmd`、中间提取稿）**一律创建在系统临时目录**（如 `mktemp -d`），任务完成后整目录清理；原始输入只读不修改。
 - **技能分工**：
   - 只需快速吃透需求、深挖测试点、找规则漏洞和边界异常、产出轻量清单 → 本技能（`extract-test-points`）；
   - 需要完整的测试策划（测试主线、执行阶段顺序、范围边界、重点风险与可筛选交互 HTML 方案）→ 使用 `spec2testplan`；
@@ -64,7 +67,7 @@ description: 从 PRD、需求变更、原型图、截图或零散说明中深度
 
 ### 5. 校验与渲染交付
 
-读取 [输出数据契约](references/output-schema.md)，在独立临时目录编写 `<work-dir>/testpoints.json`，调用本技能同目录 `scripts/testpoint_formatter.py` 完成校验与渲染：
+读取 [输出数据契约](references/output-schema.md)，在**系统临时目录**（如 `mktemp -d`）新建 `<work-dir>` 编写 `<work-dir>/testpoints.json`，调用本技能同目录 `scripts/testpoint_formatter.py` 完成校验与渲染（`<交付路径>` 必须为用户明确指定的输出路径）：
 
 ```bash
 python3 "<技能目录>/scripts/testpoint_formatter.py" \

@@ -56,12 +56,14 @@ description: 读取用户指定的需求文档（Markdown、HTML、Word、纯文
 
 ## 输入与交付
 
-- **支持输入**：本地 `.md`、`.markdown`、`.html`、`.htm`、`.txt`、`.docx`（纯离线静态解析）及本地需求截图/原型图（`.png`、`.jpg`、`.jpeg`、`.webp`，脚本记录指纹与视觉提示，Agent 必须直接查看原图后分析）。若用户提供 `.pdf`，先用本地可用工具提取文本或请用户提供导出，不静默忽略。相对路径按当前工作目录解析。
+- **强约束：树外输出与仓库零污染（Out-of-Tree Output）**：
+  - **最终产物只写入用户本次明确指定的输出路径/目录**；若用户未指定输出位置，**必须先向用户确认交付路径**，严禁默认将临时文件、中间稿或最终方案写入当前项目、代码仓库、技能源码仓或技能安装目录。
+  - 内部 `sources.json`、`plan.json`、中间 Markdown 和抽查截图**一律创建在系统临时目录**（如 `mktemp -d`，即下文的 `<work-dir>`），严禁在项目/仓库或最终交付目录内落盘；成功后整目录清理，默认只交付最终文件。
+  - 技能目录与原始输入均为只读，绝不修改或覆写原始输入。
+- **支持输入**：本地 `.md`、`.markdown`、`.html`、`.htm`、`.txt`、`.docx`（纯离线静态解析）及本地需求截图/原型图（`.png`、`.jpg`、`.jpeg`、`.webp`，脚本记录指纹与视觉提示，Agent 必须直接查看原图后分析）。若用户提供 `.pdf`，先用本地可用工具提取文本到 `<work-dir>` 或请用户提供导出，不静默忽略。相对路径按当前工作目录解析。
 - 用户说“大纲”用 `outline`，说“方案”或“测试设计”用 `plan`；两者采用相同阅读层次，大纲可更精简。
-- 默认在第一个输入文件旁输出 `<原名>.testplan.html`；遵循用户指定位置，绝不覆盖原始输入。
-- 默认或要求 HTML 时，调用已安装的 `doc-to-html`；仅确认未安装时才兜底 `.testplan.md` 并说明原因，不自动安装。
-- 明确要求 Markdown 或 JSON 时，分别交付 `.testplan.md` 或校验后的 `.testplan.json`。JSON 不作为默认或失败兜底。
-- 内部 `sources.json`、`plan.json` 和中间 Markdown 放独立任务临时目录，成功后清理；默认只交付最终文件。
+- 默认或要求 HTML 时，调用已安装的 `doc-to-html` 交付 `<原名>.testplan.html` 到用户指定位置；仅确认未安装时才兜底 `.testplan.md` 并说明原因，不自动安装。
+- 明确要求 Markdown 或 JSON 时，分别在用户指定位置交付 `.testplan.md` 或校验后的 `.testplan.json`。JSON 不作为默认或失败兜底。
 
 优先使用会话已发现的 `doc-to-html`；未发现时依次检查本技能相邻目录、`~/.gemini/config/skills/doc-to-html/SKILL.md`、`${DSH_HOME:-~/.dsh}/skills/doc-to-html/SKILL.md`、`${CODEX_HOME:-~/.codex}/skills/doc-to-html/SKILL.md`、`${CLAUDE_CONFIG_DIR:-~/.claude}/skills/doc-to-html/SKILL.md`、`~/.zcode/skills/doc-to-html/SKILL.md` 或用户指定入口。找到后读取并遵循该技能，不用自写模板替代。入口不可读、脚本缺失或转换报错属于故障，先诊断修复，仍失败则说明故障，不能冒充“未安装”静默改交其他格式。
 
@@ -80,7 +82,7 @@ description: 读取用户指定的需求文档（Markdown、HTML、Word、纯文
 
 ### 1. 提取并通读
 
-`<script>` 为本入口同目录 `scripts/spec2testplan.py`，`<work-dir>` 为新建任务临时目录，`<delivery-dir>` 为最终交付目录。
+`<script>` 为本入口同目录 `scripts/spec2testplan.py`，`<work-dir>` 为在**系统临时目录**（如 `mktemp -d`）新建的独立目录，`<delivery-dir>` 为用户明确指定的最终交付目录。
 
 ```bash
 python3 <script> extract 需求.md 补充.docx 原型.png -o <work-dir>/sources.json

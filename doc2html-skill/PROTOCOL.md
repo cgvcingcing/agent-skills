@@ -1,4 +1,4 @@
-# doc-to-html 平台适配协议（PROTOCOL v1.6）
+# doc-to-html 平台适配协议（PROTOCOL v1.7）
 
 本文件是 doc2html-skill 的**契约**：定义同一份技能如何映射到 Claude Code、Codex、ZCode、DSH、Antigravity 五个平台，以及各平台副本必须遵守的路径与接口规则。改动任何一侧（SKILL.md / prompt / 脚本 CLI）前先读本文件。
 
@@ -67,3 +67,4 @@ md2html.py INPUT.md [MORE.md ...] [-o OUTPUT.html] [--title T] [--subtitle S]
 - PROTOCOL v1.4（2026-10-09）：脚本统一提供独立大图预览，替换正文框内的原尺寸滚动控件；默认适应屏幕，支持缩放、拖动、原尺寸与关闭，打印隐藏预览控件；修复图片属性顺序不同时未能内嵌的问题。CLI 参数不变。
 - PROTOCOL v1.5（2026-11-20）：新增 DSH 平台映射（`~/.dsh/skills/doc-to-html/`，与其余原生入口共用同一份 SKILL.md），脚本发现顺序补入 DSH 目录。CLI 参数与产物不变。
 - PROTOCOL v1.6（2026-12-02）：新增 Antigravity 平台映射（`~/.gemini/config/skills/doc-to-html/`，与其余原生入口共用同一份 SKILL.md），脚本发现顺序补入 Antigravity 目录。CLI 参数与产物不变。
+- PROTOCOL v1.7（2026-12-10）：新增树外输出与零污染强约束（Out-of-Tree Output）——临时与中间产物一律隔离在系统临时目录（`mktemp -d`）并在交付后清理；最终 HTML 只写入用户明确指定的路径（未指定先确认），严禁污染当前项目、代码仓或技能目录。CLI 参数保持向后兼容不变。

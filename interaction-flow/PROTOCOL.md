@@ -14,7 +14,7 @@
 ## 路径与安装
 
 - 项目可放在任意目录。安装器以自身所在项目为源，不依赖调用时的工作目录。
-- 运行时以已加载 `SKILL.md` 的父目录定位配套资源。用户需求与最终 HTML 的相对路径按业务项目当前目录解析；图源和其他过程文件使用本轮任务的专用临时目录。
+- 运行时以已加载 `SKILL.md` 的父目录定位配套资源。严格遵循**树外输出与仓库零污染（Out-of-Tree Output）**：最终 HTML 只写入用户明确指定的输出路径（未指定先确认），严禁写入当前项目/代码仓或技能目录；图源和其他过程文件一律放在系统临时目录（`mktemp -d`）并在验证后清理。
 - 技能及脚本不写入机器用户名或项目绝对路径。交付时可展示实际生成路径。
 - 安装由总仓库根目录的 `python3 manage.py sync` 完成；`--platform codex`、`--platform claude`、`--platform dsh` 或 `--platform antigravity` 只安装指定平台。
 - 安装器只复制 `SKILL.md`、`scripts/render_flow.py`、`references/flow-model.md`、`assets/output-template.md`；Codex 额外复制 `agents/openai.yaml`。本约定、README、安装器和测试留在源项目。
