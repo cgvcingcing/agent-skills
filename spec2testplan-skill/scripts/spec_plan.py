@@ -7,7 +7,17 @@ import re
 from pathlib import Path
 
 from spec_sources import SpecError, digest, extract_sources
-from plan_view import READING_SCRIPT, READING_STYLE, render_approach, render_module, render_markdown_points, render_stats
+from plan_view import (
+    READING_SCRIPT,
+    READING_STYLE,
+    render_approach,
+    render_markdown_points,
+    render_module,
+    render_modules_table,
+    render_questions,
+    render_stats,
+    render_toolbar,
+)
 
 
 BASIS = {"explicit": "原文明示", "derived": "方法推导", "suggested": "待确认建议"}
@@ -135,9 +145,12 @@ def validate_plan(plan, evidence):
         enum(requirement["status"], {"clear", "partial", "conflict"}, identity + ".status")
         references(requirement["evidence"], blocks, identity + ".evidence")
     for identity, question in questions.items():
-        keys(question, {"id", "question", "reason", "requirement_ids", "evidence"}, identity)
+        optional_q = {"owner"} if version == 3 else ()
+        keys(question, {"id", "question", "reason", "requirement_ids", "evidence"}, identity, optional_q)
         for name in ("question", "reason"):
             text(question[name], identity + "." + name)
+        if "owner" in question:
+            text(question["owner"], identity + ".owner")
         references(question["requirement_ids"], reqs, identity + ".requirement_ids")
         references(question["evidence"], blocks, identity + ".evidence")
         linked = {b for r in question["requirement_ids"] for b in reqs[r]["evidence"]}
@@ -177,7 +190,8 @@ def validate_plan(plan, evidence):
     for identity, point in points.items():
         fields = {"id", "title", "requirement_ids", "evidence", "basis", "method", "preconditions", "action", "expected", "status", "question_ids", "priority", "priority_reason"}
         fields |= {"area"} if version == 1 else {"module_id", "function", "scenario_type"}
-        keys(point, fields, identity)
+        optional_tp = {"test_data"} if version == 3 else ()
+        keys(point, fields, identity, optional_tp)
         for name in ("title", "method", "action"):
             text(point[name], identity + "." + name)
         if version == 1:
@@ -190,6 +204,8 @@ def validate_plan(plan, evidence):
             need(point["function"] in module["functions"], f"{identity}: function is not declared by its module")
             enum(point["scenario_type"], SCENARIOS, identity + ".scenario_type")
         strings(point["preconditions"], identity + ".preconditions")
+        if "test_data" in point:
+            strings(point["test_data"], identity + ".test_data", False)
         references(point["requirement_ids"], reqs, identity + ".requirement_ids")
         if version >= 2:
             need(set(point["requirement_ids"]) <= set(module["requirement_ids"]), f"{identity}: requirements do not belong to its module")
@@ -221,8 +237,10 @@ def validate_plan(plan, evidence):
             need(covered == set(module["functions"]), f"{identity}: every function needs a test point")
     if version == 3:
         approach = plan["test_approach"]
-        keys(approach, {"summary", "stages", "focus_areas"}, "test_approach")
+        keys(approach, {"summary", "stages", "focus_areas"}, "test_approach", {"prerequisites"})
         text(approach["summary"], "test_approach.summary")
+        if "prerequisites" in approach:
+            strings(approach["prerequisites"], "test_approach.prerequisites", False)
         need(isinstance(approach["stages"], list) and bool(approach["stages"]), "test_approach.stages cannot be empty")
         planned_modules = set()
         for index, stage in enumerate(approach["stages"], 1):
@@ -239,9 +257,11 @@ def validate_plan(plan, evidence):
         need(isinstance(approach["focus_areas"], list) and bool(approach["focus_areas"]), "test_approach.focus_areas cannot be empty")
         for index, focus in enumerate(approach["focus_areas"], 1):
             context = f"test_approach.focus_areas[{index}]"
-            keys(focus, {"title", "risk", "test_point_ids"}, context)
+            keys(focus, {"title", "risk", "test_point_ids"}, context, {"observation"})
             text(focus["title"], context + ".title")
             text(focus["risk"], context + ".risk")
+            if "observation" in focus:
+                text(focus["observation"], context + ".observation")
             references(focus["test_point_ids"], points, context + ".test_point_ids")
     for name in sorted(note_fields):
         if version == 1 and plan["mode"] == "plan":
@@ -256,7 +276,16 @@ def validate_plan(plan, evidence):
             enum(note["basis"], BASIS, context + ".basis")
             references(note["evidence"], blocks, context + ".evidence", note["basis"] != "suggested")
             references(note["question_ids"], questions, context + ".question_ids", False)
-    return {"requirements": len(reqs), "test_points": len(points), "questions": len(questions)}
+    covered_reqs = {r for p in points.values() for r in p["requirement_ids"]} | {
+        r for q in questions.values() for r in q["requirement_ids"]
+    }
+    return {
+        "requirements": len(reqs),
+        "test_points": len(points),
+        "pending": sum(p["status"] != "ready" for p in points.values()),
+        "questions": len(questions),
+        "uncovered_requirements": len(set(reqs) - covered_reqs),
+    }
 
 
 def coverage_rows(plan):
@@ -342,6 +371,8 @@ def render_plan(plan, evidence, evidence_dir=None, document_dir=None, layout="ht
     lines.append("")
     if layered:
         lines += render_approach(plan, plain=not interactive)
+        if plan["questions"]:
+            lines += render_questions(plan, plain=not interactive)
     lines += ["## 测试范围", ""]
     if plan["schema_version"] >= 2:
         rows = [(item["name"], SCOPE[item["coverage"]], item["boundary"]) for item in plan["scope"]]
@@ -356,15 +387,20 @@ def render_plan(plan, evidence, evidence_dir=None, document_dir=None, layout="ht
     if evidence["warnings"]:
         lines += ["材料提示：存在提取或视觉内容限制，相关范围需核对原文。", ""]
     lines += ["## 测试模块与对象", ""]
-    lines += markdown_table(["模块", "测试对象", "主要功能"], [
-        (m["name"], "、".join(m["objects"]), "；".join(m["functions"])) for m in modules])
+    if interactive:
+        lines += render_modules_table(plan, plain=False)
+    elif layered:
+        lines += markdown_table(["模块", "测试对象", "主要功能", "测试点分布"], render_modules_table(plan, plain=True))
+    else:
+        lines += markdown_table(["模块", "测试对象", "主要功能"], [
+            (m["name"], "、".join(m["objects"]), "；".join(m["functions"])) for m in modules])
     lines += ["## 测试点与方法", ""]
     if interactive:
-        lines += ['P0 和待确认项默认展开；P1、P2 可按需展开，全部检查内容均保留。', '',
-                  '<div class="sp-toolbar"><button type="button" data-sp-view="all">展开全部测试点</button><button type="button" data-sp-view="focus">只展开重点与待确认</button></div>', '']
+        lines += ['P0 和待确认项默认展开；P1、P2 可按需展开，支持按优先级、场景或关键词筛选，全部检查内容均保留。', '']
+        lines += render_toolbar(plan)
     if not modules:
         lines += ["材料不足以确定测试模块，需补充业务规则。", ""]
-    emitted_questions = set()
+    emitted_questions = set(q["id"] for q in plan["questions"]) if layered else set()
     for module in modules:
         lines += [f"### {safe(module['name'])}", ""]
         points = [p for p in plan["test_points"] if p.get("module_id", p.get("area")) == module["id"]]
@@ -381,7 +417,7 @@ def render_plan(plan, evidence, evidence_dir=None, document_dir=None, layout="ht
             scenario = SCENARIOS.get(point.get("scenario_type"), "未分类")
             rows.append((function, scenario, point["id"] + " " + check, expected, point["method"]))
         if interactive:
-            lines += render_module(points, questions)
+            lines += render_module(points, questions, module=module)
         elif layered:
             lines += render_markdown_points(points, questions)
         else:

@@ -1,19 +1,25 @@
 # 测试点分析报告：{{requirement_name}}
 
-## 需求概述
+> 设计草稿 · 未执行测试
+
+## 1. 需求概述
 
 {{summary}}
 
-## 测试点矩阵
+{{stats_summary}}
 
-{{test_points_table}}
+## 2. 规则冲突与待确认问题
 
-## 风险与待确认
+{{conflicts_and_questions}}
 
-{{risks}}
+## 3. 辅助分析图（按需）
 
-## 测试点数据（机器可读）
+{{diagrams}}
 
-```json
-{{test_points_json}}
-```
+## 4. 分模块测试点清单
+
+{{module_test_points}}
+
+## 5. 需求追溯汇总
+
+{{traceability_table}}

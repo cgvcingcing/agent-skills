@@ -1,7 +1,7 @@
 # Unified skills repository
 
 - Communicate with the user in Chinese and with tools in English. Keep explanations direct and natural.
-- This is one Git repository containing five source packages and six skills. Child directories are packages, not separate Git checkouts. The five original GitHub repositories were deleted after verified local history backups; use this repository for maintenance and distribution.
+- This is one Git repository containing five source packages and five skills. Child directories are packages, not separate Git checkouts. The five original GitHub repositories were deleted after verified local history backups; use this repository for maintenance and distribution.
 - `skills.json` declares skill IDs, runtime resources, platforms, and dependencies. Preserve skill IDs, file names, and invocation commands unless the user requests a migration.
 - Read a package's own `AGENTS.md` and protocol before changing its source. Keep shared `SKILL.md` instructions consistent across supported platforms.
 - Edit sources here and use `python3 manage.py sync` to update platform installations. Run `python3 manage.py check` afterwards. Platform copies are generated outputs.

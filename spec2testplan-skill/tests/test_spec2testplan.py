@@ -1,10 +1,13 @@
 import copy
+import io
 import json
 import re
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -14,7 +17,7 @@ sys.path.insert(0, str(PROJECT / "scripts"))
 
 from spec2testplan import write_output
 from spec_plan import coverage_rows, load_evidence, read_json, render_plan, validate_plan
-from spec_sources import SpecError, extract_sources, html_blocks, markdown_blocks
+from spec_sources import SpecError, docx_blocks, extract_sources, html_blocks, image_blocks, markdown_blocks, text_blocks
 
 
 def plan_for(evidence):
@@ -126,6 +129,56 @@ class ExtractionTests(unittest.TestCase):
         self.assertEqual(len(result.warnings), 2)
         self.assertIn('iframe', result.items[-1]['text'])
         self.assertIn('appendix.pdf', result.items[-1]['links'])
+
+    def _minimal_docx(self, body_xml, styles_xml=None):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as archive:
+            archive.writestr(
+                'word/document.xml',
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+                ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">'
+                f'<w:body>{body_xml}</w:body></w:document>',
+            )
+            if styles_xml:
+                archive.writestr('word/styles.xml', styles_xml)
+        return buf.getvalue()
+
+    def test_plain_text_extraction_splits_paragraphs_and_lists(self):
+        result = text_blocks('需求说明。\n\n- 规则一\n- 规则二\n', 'SRC-001')
+        self.assertEqual([b['kind'] for b in result.items], ['paragraph', 'list'])
+        self.assertEqual(result.items[1]['locator'], 'L3-L4')
+
+    def test_docx_extraction_preserves_headings_lists_tables_and_warnings(self):
+        body = (
+            '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>预约规则</w:t></w:r></w:p>'
+            '<w:p><w:r><w:t>每次 1 到 5 人。</w:t></w:r></w:p>'
+            '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr><w:r><w:t>员工可提交</w:t></w:r></w:p>'
+            '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr><w:r><w:t>访客仅查看</w:t></w:r></w:p>'
+            '<w:p><w:r><w:drawing><wp:docPr name="flow.png" descr="流程图"/></w:drawing></w:r></w:p>'
+            '<w:tbl><w:tr>'
+            '<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>合并表头</w:t></w:r></w:p></w:tc>'
+            '</w:tr></w:tbl>'
+        )
+        result = docx_blocks(self._minimal_docx(body), 'SRC-001')
+        self.assertEqual([b['kind'] for b in result.items], ['heading', 'paragraph', 'list', 'paragraph', 'table'])
+        self.assertEqual(result.items[1]['heading'], ['预约规则'])
+        self.assertIn('- 员工可提交\n- 访客仅查看', result.items[2]['text'])
+        self.assertIn('[图片：流程图]', result.items[3]['text'])
+        self.assertIn('[colspan=2]', result.items[4]['text'])
+        self.assertEqual(len(result.warnings), 2)
+
+    def test_docx_rejects_corrupt_archive(self):
+        with self.assertRaisesRegex(SpecError, 'Failed to parse DOCX'):
+            docx_blocks(b'not a zip archive', 'SRC-001')
+
+    def test_image_extraction_records_dimensions_and_visual_warning(self):
+        png = b'\x89PNG\r\n\x1a\n' + b'\x00\x00\x00\rIHDR' + struct.pack('>II', 640, 480) + b'\x08\x02\x00\x00\x00'
+        result = image_blocks(png, 'proto.png', '.png', 'SRC-001')
+        self.assertEqual(result.items[0]['kind'], 'visual')
+        self.assertIn('640x480', result.items[0]['text'])
+        self.assertEqual(result.items[0]['locator'], 'IMG')
+        self.assertEqual(len(result.warnings), 1)
 
 
 class ArtifactTests(unittest.TestCase):
@@ -474,6 +527,89 @@ class ArtifactTests(unittest.TestCase):
                 self.assertEqual(provenance['sources'][0]['blocks'][1]['locator'], 'L3')
                 self.assertFalse(work.exists())
                 self.assertEqual(list(delivery.iterdir()), [final_document])
+
+    def test_multiformat_sources_round_trip_load_evidence(self):
+        txt = self.root / 'notes.txt'
+        txt.write_text('补充规则。\n\n- 仅员工可提交\n', encoding='utf-8')
+        docx = self.root / 'spec.docx'
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as archive:
+            archive.writestr(
+                'word/document.xml',
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                '<w:body><w:p><w:r><w:t>Word 需求正文</w:t></w:r></w:p></w:body></w:document>',
+            )
+        docx.write_bytes(buf.getvalue())
+        img = self.root / 'mockup.png'
+        img.write_bytes(b'\x89PNG\r\n\x1a\n' + b'\x00\x00\x00\rIHDR' + struct.pack('>II', 320, 200) + b'\x08\x02\x00\x00\x00')
+        ev = extract_sources([txt, docx, img], self.root)
+        ev_path = self.root / 'multi.sources.json'
+        write_output(ev_path, json.dumps(ev, ensure_ascii=False))
+        self.assertEqual([s['format'] for s in ev['sources']], ['text', 'docx', 'image'])
+        self.assertEqual(load_evidence(ev_path), ev)
+
+    def test_v3_optional_fields_questions_section_and_filter_controls(self):
+        plan = layered_plan_for(self.evidence)
+        plan['test_approach']['prerequisites'] = ['准备测试账号']
+        plan['test_approach']['focus_areas'][0]['observation'] = '核对接口返回与记录数'
+        plan['test_points'][0]['test_data'] = ['0（下限-1）', '6（上限+1）']
+        p0_pending = copy.deepcopy(plan['test_points'][0])
+        p0_pending.update(
+            id='TP-002', priority='P0', title='关键口径待确认', expected=None,
+            status='needs-confirmation', question_ids=['Q-002'],
+            priority_reason='口径未定会直接阻塞核心提交流程。',
+        )
+        p2_pending = copy.deepcopy(plan['test_points'][0])
+        p2_pending.update(
+            id='TP-003', priority='P2', title='提示文案待确认', expected=None,
+            status='needs-confirmation', question_ids=['Q-001'],
+            priority_reason='文案细节待对齐。',
+        )
+        plan['test_points'].extend([p0_pending, p2_pending])
+        plan['questions'] = [
+            {'id': 'Q-001', 'question': '失败文案是什么？', 'reason': '原文未写文案。', 'owner': '产品',
+             'requirement_ids': ['REQ-001'], 'evidence': plan['requirements'][0]['evidence']},
+            {'id': 'Q-002', 'question': '超限是否扣减额度？', 'reason': '原文冲突。', 'owner': '产品／开发',
+             'requirement_ids': ['REQ-001'], 'evidence': plan['requirements'][0]['evidence']},
+        ]
+        stats = validate_plan(plan, self.evidence)
+        self.assertEqual(stats['pending'], 2)
+        self.assertEqual(stats['uncovered_requirements'], 0)
+        rendered_html = render_plan(plan, self.evidence, layout='html')
+        visible = rendered_html.split('<!-- spec2testplan-provenance', 1)[0]
+        self.assertIn('## 待确认问题', visible)
+        self.assertIn('data-sp-copy-questions', visible)
+        self.assertIn('data-sp-filter-priority="P0"', visible)
+        self.assertIn('data-sp-search', visible)
+        self.assertIn('待产品／开发确认', visible)
+        self.assertIn('核对接口返回与记录数', visible)
+        self.assertIn('准备测试账号', visible)
+        self.assertIn('0（下限-1）', visible)
+        self.assertNotIn('Q-001', visible)
+        self.assertNotIn('Q-002', visible)
+        # P0 blocking question must appear before P2 question in consolidated list.
+        self.assertLess(visible.index('超限是否扣减额度？'), visible.index('失败文案是什么？'))
+        rendered_md = render_plan(plan, self.evidence, layout='markdown')
+        visible_md = rendered_md.split('<!-- spec2testplan-provenance', 1)[0]
+        self.assertIn('## 待确认问题', visible_md)
+        self.assertIn('原文冲突。', visible_md)
+        self.assertIn('观测抓手：核对接口返回与记录数', visible_md)
+        self.assertNotIn('<script', visible_md)
+
+    def test_v3_optional_fields_reject_empty_values_and_escape_html(self):
+        plan = layered_plan_for(self.evidence)
+        plan['test_approach']['prerequisites'] = ['']
+        with self.assertRaises(SpecError):
+            validate_plan(plan, self.evidence)
+        plan = layered_plan_for(self.evidence)
+        attack = '<img src=x onerror=alert(1)>'
+        plan['test_approach']['prerequisites'] = [attack]
+        plan['test_approach']['focus_areas'][0]['observation'] = attack
+        plan['test_points'][0]['test_data'] = [attack]
+        rendered = render_plan(plan, self.evidence)
+        self.assertNotIn(attack, rendered)
+        self.assertIn('&lt;img', rendered)
 
 
 if __name__ == '__main__':

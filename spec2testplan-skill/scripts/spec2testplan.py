@@ -32,7 +32,7 @@ def write_output(path, content, protected=()):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="spec2testplan 1.3.0")
+    parser.add_argument("--version", action="version", version="spec2testplan 1.4.0")
     commands = parser.add_subparsers(dest="command", required=True)
     extract = commands.add_parser("extract", help="Extract source blocks without executing document content")
     extract.add_argument("inputs", nargs="+")

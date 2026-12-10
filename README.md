@@ -1,6 +1,6 @@
 # 个人技能库
 
-统一维护需求解读、测试方案、测试点、测试用例、文档转换和开发提测交接技能。五个源项目保留原目录结构，在这个总仓库中一起维护，使用一个入口安装、更新和检查。
+统一维护需求解读、测试方案、提炼测试点、文档转换和开发提测交接技能。五个源项目保留原目录结构，在这个总仓库中一起维护，使用一个入口安装、更新和检查。
 
 ## 技能目录
 
@@ -8,9 +8,8 @@
 | --- | --- | --- | --- |
 | [文档转 HTML](doc2html-skill/SKILL.md) | Markdown、Word、PDF、方案截图转离线 HTML | `$doc-to-html` | Codex、Claude Code、ZCode、DSH、Antigravity |
 | [交互闭环解读](interaction-flow/SKILL.md) | 梳理业务流程、模块联动和数据交互 | `$interaction-flow` | Codex、Claude Code、DSH、Antigravity |
-| [需求转测试方案](spec2testplan-skill/SKILL.md) | 说明怎么测、先测什么、重点风险和优先级 | `$spec2testplan` | Codex、Claude Code、DSH、Antigravity |
-| [提炼测试点](test-analysis-framework/skill-extract-test-points/SKILL.md) | 从需求材料提取可追溯测试点 | `$extract-test-points` | Codex、DSH、Antigravity |
-| [生成测试用例](test-analysis-framework/skill-generate-test-cases/SKILL.md) | 根据测试点或需求生成用例和 XMind | `$generate-test-cases` | Codex、DSH、Antigravity |
+| [需求转测试方案](spec2testplan-skill/SKILL.md) | 从 MD/HTML/Word/TXT/原型图生成测试主线、风险重点、待确认问题与可筛选离线 HTML 方案 | `$spec2testplan` | Codex、Claude Code、DSH、Antigravity |
+| [提炼测试点](test-analysis-framework/skill-extract-test-points/SKILL.md) | 深度拆解需求与原型图，识别规则冲突和漏测盲区，输出可追溯测试点清单 | `$extract-test-points` | Codex、Claude Code、DSH、Antigravity |
 | [开发提测交接表](test-handoff/SKILL.md) | 生成开发可填写的离线提测表 | `$test-handoff` | Codex、Claude Code、DSH、Antigravity |
 
 表中列出 Codex 调用方式。Claude Code 与 DSH 使用对应的 `/技能标识` 调用；Antigravity 通过自然语言意图或点名技能名称自动按需加载。文件名、技能标识和原有调用方式保留。

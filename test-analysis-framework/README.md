@@ -1,128 +1,53 @@
-# 测试分析框架 (Test Analysis Framework)
+# 测试分析框架（提炼测试点）
 
-面向 Codex 的测试点提炼与测试用例生成工具集。
+维护 `extract-test-points`（提炼测试点）技能，专注从 PRD、需求变更、原型图、截图或零散需求说明中深度拆解可追溯的高质量测试点，主动识别规则冲突、隐性边界与漏测盲区。
 
-## 项目结构
+> 说明：原 `generate-test-cases` 技能已移除，本包仅保留并持续优化 `extract-test-points`。
 
-```
+## 目录结构
+
+```text
 test-analysis-framework/
-├── skill-extract-test-points/      # Skill 1: 测试点提炼
-├── skill-generate-test-cases/      # Skill 2: 测试用例生成
-├── workspace/                       # 工作目录
-│   ├── input/requirements/          # 需求输入
-│   └── output/                      # 输出目录
-└── README.md                        # 本文件
+├── skill-extract-test-points/      # 提炼测试点技能
+│   ├── SKILL.md                    # 各端共用的技能入口
+│   ├── agents/openai.yaml          # Codex 展示信息
+│   ├── references/                 # 扫描视角、解析规则、数据契约与按需图模板
+│   └── scripts/                    # 校验渲染脚本与 Mermaid 生成器
+├── tests/                          # 单元测试
+├── clean.sh                        # 可选工作区清理脚本
+├── CLEAN_USAGE.md                  # 清理脚本说明
+└── README.md                       # 本文件
 ```
 
-## 两个独立 Skill
+## 核心能力
 
-### Skill 1: 测试点提炼 (extract-test-points)
-从需求文档中提取结构化测试点，输出图文并茂的分析报告。
+- **零摩擦输入**：直接读取当前业务项目下用户指定的文件、截图、目录或对话正文，无需搬运到固定目录。
+- **三层事实分级**：严格区分 `explicit`（原文明示）、`derived`（规则推导）与 `suggested`（风险建议）；未确认预期与风险建议强制 `expected: null` + 关联待确认问题。
+- **7 大漏测扫描视角（按需触发）**：主干与业务规则、输入与边界、状态机与生命周期、交互联动与数据一致性、异常幂等与并发、权限角色与数据隔离、存量兼容与时间边界——有信号才展开，拒绝按 8 维度机械贴标签注水。
+- **冲突与问题前置**：把图文冲突、规则矛盾与待确认问题集中置于清单顶部，方便评审会直接对齐。
+- **校验与质量提醒**：`scripts/testpoint_formatter.py` 强制检查编号唯一性、需求追溯引用、待确认防呆规则，并给出漏覆盖需求、泛化描述与 P0 占比偏高等质量提醒。
 
-**输入格式**：
-- 文档：Markdown, Word, PDF, Text
-- 图片：PNG, JPG（原型图、截图）
+## 安装与使用
 
-**输出格式**：
-- Markdown + Mermaid 图表（流程图、时序图、泳道图）
-- 包含 JSON 数据块（供 Skill 2 使用）
-
-**核心能力**：
-- 8 维度测试点分类
-- 自动生成可视化图表
-- 需求追溯矩阵
-- 覆盖度分析
-
-### Skill 2: 测试用例生成 (generate-test-cases)
-从测试点清单生成 XMind 思维导图格式的测试用例。
-
-**输入格式**：
-- 测试点清单（来自 Skill 1）
-- 原始需求文档（独立使用）
-
-**输出格式**：
-- XMind 思维导图 (.xmind)
-
-**核心能力**：
-- 18 种测试设计方法
-- 自动优先级判定
-- 完整追溯关系
-- 覆盖率验证
-
-## 快速开始
-
-### 在 Codex、DSH 或 Antigravity 中安装
-
-安装由技能总仓库根目录的 `manage.py` 完成（本包不再单独提供安装脚本），会复制 `SKILL.md`、`agents`、`references` 与 `scripts`：
+要求 Python 3.9+（纯标准库）。由总仓库根目录的 `manage.py` 统一安装与检查：
 
 ```bash
 cd ..                       # 技能总仓库根目录
-python3 manage.py sync --platform codex
-python3 manage.py sync --platform dsh
-python3 manage.py sync --platform antigravity
-python3 manage.py check --platform antigravity
+python3 manage.py sync extract-test-points --platform all
+python3 manage.py check extract-test-points --platform all
 ```
 
-安装后在新会话中可显式调用 `$extract-test-points` 或 `$generate-test-cases`（DSH 用 `/extract-test-points`、`/generate-test-cases`；Antigravity 直接用自然语言或点名技能名称），也可以使用“提炼测试点”“生成测试用例”等自然语言触发。两个目录里的 `agents/openai.yaml` 提供 Codex 界面的名称和默认提示词。
+支持平台与调用方式：
 
-也可以完全不用安装器：这两个技能目录本身就是可直接使用的 bundle，复制目录到 `~/.gemini/config/skills/`、`~/.dsh/skills/` 或 `~/.codex/skills/` 即可被发现。
+| 平台 | 调用方式 |
+| --- | --- |
+| Codex | `$extract-test-points 根据 docs/需求.md 和 docs/原型.png 提炼测试点` |
+| Claude Code | `/extract-test-points 根据 docs/需求.md 提炼测试点` |
+| DSH | `/extract-test-points 根据 docs/需求.md 提炼测试点` |
+| Antigravity | 自然语言或点名 `extract-test-points` |
 
-### 1. 提炼测试点
+## 运行测试
 
 ```bash
-# 将需求文档放入工作目录
-cp 你的需求.png workspace/input/requirements/
-
-# 调用 Skill 1
-在 Codex 中说："使用 $extract-test-points 分析 workspace/input/requirements 中的需求"
+python3 -m unittest discover -s tests -v
 ```
-
-### 2. 生成测试用例
-
-```bash
-# Skill 1 输出会自动保存到 workspace/output/test-points/
-
-# 调用 Skill 2
-在 Codex 中说："使用 $generate-test-cases 根据测试点生成测试用例"
-```
-
-## 工作流
-
-```
-需求文档（截图/原型/PRD）
-    ↓
-[Skill 1] 测试点提炼
-    ├─ 需求解析
-    ├─ 测试点分类
-    ├─ 图表生成
-    ↓
-测试点清单.md（含图表 + JSON）
-    ↓
-[用户评审/补充]
-    ↓
-[Skill 2] 测试用例生成
-    ├─ 应用设计方法
-    ├─ 生成用例
-    ├─ 质量检查
-    ↓
-测试用例.xmind（思维导图）
-```
-
-## 脚本约定
-
-- skill 脚本从各自 skill 目录解析，输入和输出从当前项目 `workspace/` 解析。
-- XMind 输入统一支持用例数组和 `{ "test_cases": [...] }` 包装对象。
-- Mermaid 生成器输出 Mermaid 文本，不负责渲染图片。
-- 覆盖率检查会校验必填字段、步骤预期、重复用例 ID 和测试点覆盖率。
-
-## 技术栈
-
-- Python 3.11+
-- 标准库（Mermaid 文本生成）
-- pytesseract（OCR，可选）
-- 标准库（XMind 生成）
-
-## 许可
-
-MIT License
-# test-analysis-framework

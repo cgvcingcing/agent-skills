@@ -1,14 +1,25 @@
 """Static, offline extraction of user-selected specifications."""
 
 import hashlib
+import io
 import os
 import re
+import struct
+import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 
 class SpecError(ValueError):
     pass
+
+
+TEXT_SUFFIXES = {".md", ".markdown", ".html", ".htm", ".txt"}
+DOCX_SUFFIXES = {".docx"}
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+SUPPORTED_SUFFIXES = TEXT_SUFFIXES | DOCX_SUFFIXES | IMAGE_SUFFIXES
+MAX_DOCX_XML_BYTES = 50 * 1024 * 1024
 
 
 def digest(data):
@@ -26,7 +37,7 @@ class Blocks:
         self.headings = []
         self.warnings = []
 
-    def add(self, kind, text, start, end, level=None, **extras):
+    def add(self, kind, text, start, end, level=None, locator=None, **extras):
         text = text.strip()
         if not text:
             return
@@ -38,15 +49,16 @@ class Blocks:
         block = {
             "id": f"{self.source_id}-B{len(self.items) + 1:04d}",
             "kind": kind,
-            "locator": line_locator(start, end),
+            "locator": locator if locator is not None else line_locator(start, end),
             "heading": [h for h in self.headings if h],
             "text": text,
         }
         block.update({k: v for k, v in extras.items() if v})
         self.items.append(block)
 
-    def warn(self, message, line):
-        self.warnings.append({"source_id": self.source_id, "locator": f"L{line}", "message": message})
+    def warn(self, message, locator):
+        loc = f"L{locator}" if isinstance(locator, int) else str(locator)
+        self.warnings.append({"source_id": self.source_id, "locator": loc, "message": message})
 
 
 def is_table_separator(line):
@@ -105,6 +117,24 @@ def markdown_blocks(text, source_id):
             result.warn("Visual material is referenced; inspect it before claiming coverage.", start + 1)
         if re.search(r"<\s*(?:script|iframe)\b", block_text, re.I):
             result.warn("Embedded active content is retained as text and was not executed.", start + 1)
+    return result
+
+
+def text_blocks(text, source_id):
+    result = Blocks(source_id)
+    lines = text.splitlines()
+    i = 0
+    list_re = re.compile(r"^\s*(?:[-+*•·]|\d+[.)、])\s+")
+    while i < len(lines):
+        if not lines[i].strip():
+            i += 1
+            continue
+        start = i
+        kind = "list" if list_re.match(lines[i]) else "paragraph"
+        i += 1
+        while i < len(lines) and lines[i].strip():
+            i += 1
+        result.add(kind, "\n".join(lines[start:i]), start + 1, i)
     return result
 
 
@@ -286,6 +316,273 @@ def html_blocks(text, source_id):
     return parser.complete()
 
 
+def _local_name(tag):
+    return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+
+def _attr_value(element, name):
+    for key, value in element.attrib.items():
+        if _local_name(key) == name:
+            return value
+    return None
+
+
+def _read_zip_xml(archive, member):
+    info = archive.getinfo(member)
+    if info.file_size > MAX_DOCX_XML_BYTES:
+        raise SpecError(f"DOCX entry exceeds safety limit: {member}")
+    raw = archive.read(info)
+    if len(raw) > MAX_DOCX_XML_BYTES:
+        raise SpecError(f"DOCX entry exceeds safety limit: {member}")
+    return ET.fromstring(raw)
+
+
+def _heading_level_from_name(name):
+    if not name:
+        return None
+    cleaned = name.strip().lower()
+    if cleaned in {"title", "标题"}:
+        return 1
+    match = re.match(r"^(?:heading|标题)\s*([1-6])$", cleaned)
+    return int(match.group(1)) if match else None
+
+
+def _docx_style_levels(archive):
+    levels = {}
+    if "word/styles.xml" not in archive.namelist():
+        return levels
+    root = _read_zip_xml(archive, "word/styles.xml")
+    for style in root.iter():
+        if _local_name(style.tag) != "style":
+            continue
+        style_id = _attr_value(style, "styleId")
+        if not style_id:
+            continue
+        level = _heading_level_from_name(style_id)
+        for child in style:
+            local = _local_name(child.tag)
+            if local == "name" and level is None:
+                level = _heading_level_from_name(_attr_value(child, "val"))
+            elif local == "pPr":
+                for prop in child:
+                    if _local_name(prop.tag) == "outlineLvl":
+                        val = _attr_value(prop, "val")
+                        if val is not None and val.isdigit():
+                            parsed = int(val) + 1
+                            if 1 <= parsed <= 6:
+                                level = parsed
+        if level is not None:
+            levels[style_id] = level
+    return levels
+
+
+def _docx_paragraph_text(paragraph):
+    parts = []
+    images = []
+    for elem in paragraph.iter():
+        local = _local_name(elem.tag)
+        if local == "t" and elem.text:
+            parts.append(elem.text)
+        elif local == "tab":
+            parts.append("\t")
+        elif local in {"br", "cr"}:
+            parts.append("\n")
+        elif local in {"drawing", "pict"}:
+            alt = None
+            for sub in elem.iter():
+                if _local_name(sub.tag) == "docPr":
+                    alt = (_attr_value(sub, "descr") or _attr_value(sub, "title") or _attr_value(sub, "name") or "").strip()
+                    if alt:
+                        break
+            label = alt or "Word内嵌图片"
+            parts.append(f"[图片：{label}]")
+            images.append({"src": "(embedded)", "alt": label})
+    text = "".join(parts)
+    lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+    return "\n".join(lines), images
+
+
+def _docx_paragraph_meta(paragraph, style_levels):
+    level = None
+    is_list = False
+    for child in paragraph:
+        if _local_name(child.tag) != "pPr":
+            continue
+        for prop in child:
+            local = _local_name(prop.tag)
+            if local == "pStyle":
+                style_id = _attr_value(prop, "val")
+                level = style_levels.get(style_id) or _heading_level_from_name(style_id)
+            elif local == "outlineLvl":
+                val = _attr_value(prop, "val")
+                if val is not None and val.isdigit():
+                    parsed = int(val) + 1
+                    if 1 <= parsed <= 6:
+                        level = parsed
+            elif local == "numPr":
+                is_list = True
+    return level, is_list
+
+
+def docx_blocks(raw_bytes, source_id):
+    result = Blocks(source_id)
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as archive:
+            if "word/document.xml" not in archive.namelist():
+                raise SpecError("Invalid DOCX file: missing word/document.xml")
+            style_levels = _docx_style_levels(archive)
+            document = _read_zip_xml(archive, "word/document.xml")
+    except (zipfile.BadZipFile, ET.ParseError, KeyError) as error:
+        raise SpecError(f"Failed to parse DOCX file: {error}") from error
+
+    body = next((elem for elem in document.iter() if _local_name(elem.tag) == "body"), None)
+    if body is None:
+        return result
+
+    element_index = 0
+    pending_list = None
+
+    def flush_list():
+        nonlocal pending_list
+        if pending_list is None:
+            return
+        start, end, items, images = pending_list
+        loc = f"P{start}" if start == end else f"P{start}-P{end}"
+        result.add("list", "\n".join(items), start, end, locator=loc, images=images)
+        pending_list = None
+
+    for child in body:
+        local = _local_name(child.tag)
+        if local == "p":
+            element_index += 1
+            text, images = _docx_paragraph_text(child)
+            if not text:
+                continue
+            level, is_list = _docx_paragraph_meta(child, style_levels)
+            if images:
+                result.warn("Embedded image in Word document was not transcribed; inspect the original visual.", f"P{element_index}")
+            if level is not None:
+                flush_list()
+                result.add("heading", text, element_index, element_index, level=level, locator=f"P{element_index}", images=images)
+            elif is_list:
+                item_line = "- " + text.replace("\n", "\n  ")
+                if pending_list is None:
+                    pending_list = [element_index, element_index, [item_line], list(images)]
+                else:
+                    pending_list[1] = element_index
+                    pending_list[2].append(item_line)
+                    pending_list[3].extend(images)
+            else:
+                flush_list()
+                result.add("paragraph", text, element_index, element_index, locator=f"P{element_index}", images=images)
+        elif local == "tbl":
+            flush_list()
+            element_index += 1
+            loc = f"T{element_index}"
+            rows = []
+            merged = False
+            table_images = []
+            for row in child:
+                if _local_name(row.tag) != "tr":
+                    continue
+                cells = []
+                for cell in row:
+                    if _local_name(cell.tag) != "tc":
+                        continue
+                    spans = []
+                    for tc_child in cell:
+                        if _local_name(tc_child.tag) == "tcPr":
+                            for prop in tc_child:
+                                prop_name = _local_name(prop.tag)
+                                if prop_name == "gridSpan":
+                                    val = _attr_value(prop, "val")
+                                    if val and val != "1":
+                                        spans.append(f"colspan={val}")
+                                elif prop_name == "vMerge":
+                                    val = _attr_value(prop, "val") or "continue"
+                                    spans.append(f"vMerge={val}")
+                    cell_parts = []
+                    for tc_child in cell:
+                        if _local_name(tc_child.tag) == "p":
+                            p_text, p_images = _docx_paragraph_text(tc_child)
+                            if p_text:
+                                cell_parts.append(p_text)
+                            table_images.extend(p_images)
+                    prefix = ("[" + ", ".join(spans) + "] ") if spans else ""
+                    if spans:
+                        merged = True
+                    cells.append((prefix + " ".join(cell_parts)).strip().replace("|", "\\|"))
+                if cells:
+                    rows.append("| " + " | ".join(cells) + " |")
+            if merged:
+                result.warn("Merged table cells in Word document retain span markers; verify row and column relationships.", loc)
+            if table_images:
+                result.warn("Embedded image in Word table was not transcribed; inspect the original visual.", loc)
+            if rows:
+                result.add("table", "\n".join(rows), element_index, element_index, locator=loc, images=table_images)
+    flush_list()
+    return result
+
+
+def image_dimensions(raw_bytes, suffix):
+    try:
+        if suffix == ".png" and len(raw_bytes) >= 24 and raw_bytes[:8] == b"\x89PNG\r\n\x1a\n":
+            return struct.unpack(">II", raw_bytes[16:24])
+        if suffix in {".jpg", ".jpeg"} and raw_bytes[:2] == b"\xff\xd8":
+            i = 2
+            while i + 9 < len(raw_bytes):
+                if raw_bytes[i] != 0xFF:
+                    i += 1
+                    continue
+                while i < len(raw_bytes) and raw_bytes[i] == 0xFF:
+                    i += 1
+                if i >= len(raw_bytes):
+                    break
+                marker = raw_bytes[i]
+                i += 1
+                if marker in {0xD8, 0xD9, 0x01} or 0xD0 <= marker <= 0xD7:
+                    continue
+                if i + 2 > len(raw_bytes):
+                    break
+                seg_len = struct.unpack(">H", raw_bytes[i:i + 2])[0]
+                if seg_len < 2 or i + seg_len > len(raw_bytes):
+                    break
+                if marker in {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF} and seg_len >= 7:
+                    height, width = struct.unpack(">HH", raw_bytes[i + 3:i + 7])
+                    return (width, height)
+                i += seg_len
+        if suffix == ".webp" and len(raw_bytes) >= 30 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+            chunk = raw_bytes[12:16]
+            if chunk == b"VP8X" and len(raw_bytes) >= 30:
+                width = 1 + int.from_bytes(raw_bytes[24:27], "little")
+                height = 1 + int.from_bytes(raw_bytes[27:30], "little")
+                return (width, height)
+            if chunk == b"VP8 " and len(raw_bytes) >= 30 and raw_bytes[23:26] == b"\x9d\x01\x2a":
+                width, height = struct.unpack("<HH", raw_bytes[26:30])
+                return (width & 0x3FFF, height & 0x3FFF)
+            if chunk == b"VP8L" and len(raw_bytes) >= 25 and raw_bytes[20] == 0x2F:
+                bits = struct.unpack("<I", raw_bytes[21:25])[0]
+                return ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1)
+    except (struct.error, IndexError, ValueError):
+        return None
+    return None
+
+
+def image_blocks(raw_bytes, filename, suffix, source_id):
+    if not raw_bytes:
+        raise SpecError(f"Empty image file: {filename}")
+    result = Blocks(source_id)
+    dims = image_dimensions(raw_bytes, suffix)
+    size_note = f"（{dims[0]}x{dims[1]}）" if dims else ""
+    result.add(
+        "visual",
+        f"[图片需求：{filename}{size_note}，需结合原图视觉内容分析]",
+        1, 1, locator="IMG", images=[{"src": filename, "alt": filename}],
+    )
+    result.warn("Visual specification image was not transcribed automatically; inspect the original image directly.", "IMG")
+    return result
+
+
 def extract_sources(paths, evidence_dir):
     result = {"schema_version": 1, "sources": [], "warnings": []}
     seen = set()
@@ -295,21 +592,35 @@ def extract_sources(paths, evidence_dir):
             raise SpecError(f"Duplicate input file: {path}")
         seen.add(path)
         suffix = path.suffix.lower()
-        if suffix not in {".md", ".markdown", ".html", ".htm"}:
+        if suffix not in SUPPORTED_SUFFIXES:
             raise SpecError(f"Unsupported input extension: {path.name}")
         raw = path.read_bytes()
-        try:
-            text = raw.decode("utf-8-sig")
-        except UnicodeDecodeError as error:
-            raise SpecError(f"Input must be UTF-8: {path.name}") from error
         source_id = f"SRC-{index:03d}"
-        is_html = suffix in {".html", ".htm"}
-        blocks = html_blocks(text, source_id) if is_html else markdown_blocks(text, source_id)
+        if suffix in DOCX_SUFFIXES:
+            fmt = "docx"
+            blocks = docx_blocks(raw, source_id)
+        elif suffix in IMAGE_SUFFIXES:
+            fmt = "image"
+            blocks = image_blocks(raw, path.name, suffix, source_id)
+        else:
+            try:
+                text = raw.decode("utf-8-sig")
+            except UnicodeDecodeError as error:
+                raise SpecError(f"Input must be UTF-8: {path.name}") from error
+            if suffix in {".html", ".htm"}:
+                fmt = "html"
+                blocks = html_blocks(text, source_id)
+            elif suffix == ".txt":
+                fmt = "text"
+                blocks = text_blocks(text, source_id)
+            else:
+                fmt = "markdown"
+                blocks = markdown_blocks(text, source_id)
         if not blocks.items:
             raise SpecError(f"No readable content in {path.name}; provide a static text export if the page requires JavaScript.")
         result["sources"].append({
             "id": source_id, "path": os.path.relpath(path, Path(evidence_dir).resolve()),
-            "sha256": digest(raw), "format": "html" if is_html else "markdown", "blocks": blocks.items,
+            "sha256": digest(raw), "format": fmt, "blocks": blocks.items,
         })
         result["warnings"].extend(blocks.warnings)
     if not result["sources"]:

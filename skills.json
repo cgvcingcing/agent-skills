@@ -49,13 +49,7 @@
     "extract-test-points": {
       "repository": "test-analysis-framework",
       "source": "skill-extract-test-points",
-      "platforms": ["codex", "dsh", "antigravity"],
-      "resources": ["SKILL.md", "agents", "references", "scripts"]
-    },
-    "generate-test-cases": {
-      "repository": "test-analysis-framework",
-      "source": "skill-generate-test-cases",
-      "platforms": ["codex", "dsh", "antigravity"],
+      "platforms": ["codex", "claude", "dsh", "antigravity"],
       "resources": ["SKILL.md", "agents", "references", "scripts"]
     },
     "test-handoff": {

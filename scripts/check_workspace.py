@@ -9,7 +9,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,31 +46,37 @@ def check_installations():
             ('interaction-flow', 'scripts/render_flow.py'),
             ('spec2testplan', 'scripts/spec2testplan.py'),
             ('extract-test-points', 'scripts/testpoint_formatter.py'),
-            ('generate-test-cases', 'scripts/xmind_generator.py'),
+            ('extract-test-points', 'scripts/diagram_generator.py'),
             ('test-handoff', 'scripts/render_form.py'),
         ]
         for name, relative in helpers:
             invoke([sys.executable, str(roots['codex'] / 'skills' / name / relative), '--help'])
-        cases = scratch / 'cases.json'
-        cases.write_text(json.dumps({'test_cases': [{
-            '用例ID': 'TC-SMOKE-001', '用例标题': 'Synthetic installation check',
-            '测试点ID': 'TP-SMOKE-001', '需求ID': 'REQ-SMOKE-001',
-            '设计方法': 'EP', '优先级': 'P1',
-            '步骤': [{'操作': 'Run the installed generator', '预期': 'Create a readable XMind file'}],
-        }]}), encoding='utf-8')
-        xmind = scratch / 'cases.xmind'
-        invoke([sys.executable, str(roots['codex'] / 'skills/generate-test-cases/scripts/xmind_generator.py'),
-                '--input', str(cases), '--output', str(xmind)])
-        with zipfile.ZipFile(xmind) as archive:
-            if archive.testzip() is not None or b'TC-SMOKE-001' not in archive.read('content.xml'):
-                raise ValueError('Generated XMind content is invalid or missing traceability')
+        points = scratch / 'points.json'
+        points.write_text(json.dumps({
+            'metadata': {'requirement_name': 'Synthetic smoke', 'sources': ['spec.md'], 'schema_version': 2},
+            'requirements': [{'id': 'REQ-001', 'summary': 'Smoke rule', 'source_ref': 'spec.md §1', 'status': 'clear'}],
+            'test_points': [{
+                'id': 'TP-001', 'module': 'Smoke', 'feature': 'Check', 'title': 'Installed formatter check',
+                'priority': 'P1', 'priority_reason': 'Ensures installed formatter runs offline.',
+                'scenario': '正向', 'basis': 'explicit', 'requirement_ids': ['REQ-001'],
+                'source_ref': 'spec.md §1', 'check_point': 'Run installed formatter on valid JSON.',
+                'expected': 'Produces Markdown containing TP-001 and REQ-001.',
+                'status': 'ready', 'question_ids': [], 'methods': ['场景法'],
+            }],
+        }, ensure_ascii=False), encoding='utf-8')
+        report_md = scratch / 'points.md'
+        invoke([sys.executable, str(roots['codex'] / 'skills/extract-test-points/scripts/testpoint_formatter.py'),
+                '--input', str(points), '--output', str(report_md)])
+        rendered_text = report_md.read_text(encoding='utf-8')
+        if 'TP-001' not in rendered_text or 'REQ-001' not in rendered_text:
+            raise ValueError('Generated test-points report is missing traceability')
         warmed = {name: skill for name, skill in manager_config().items() if skill.get('warmup')}
         for name, skill in warmed.items():
             cache = roots['codex'] / 'skills' / name / skill['runtime_cache']
             if not cache.is_dir() or not any(cache.iterdir()):
                 raise ValueError(f'Runtime cache was not warmed during installation: {cache}')
         return {'installations': len(checked['installations']), 'helpers': len(helpers),
-                'idempotent': True, 'xmind_generated': True, 'warmed': len(warmed),
+                'idempotent': True, 'testpoints_rendered': True, 'warmed': len(warmed),
                 'backup_created': bool(result['backup_id'])}
 
 
@@ -84,6 +89,7 @@ def main():
         ('doc-to-html', ROOT / 'doc2html-skill'),
         ('interaction-flow', ROOT / 'interaction-flow'),
         ('spec2testplan', ROOT / 'spec2testplan-skill'),
+        ('extract-test-points', ROOT / 'test-analysis-framework'),
         ('test-handoff', ROOT / 'test-handoff'),
     ]
     report = {'checked_at': datetime.now(timezone.utc).isoformat(), 'suites': []}

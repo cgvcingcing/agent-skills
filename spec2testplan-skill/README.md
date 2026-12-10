@@ -1,10 +1,10 @@
 # spec2testplan-skill
 
-仅读取 HTML、Markdown 需求文档，生成测试大纲或测试方案。无需业务知识库、项目代码、接口描述或预先注入的业务规则。
+读取用户指定的 Markdown、HTML、Word（`.docx`）、纯文本（`.txt`）及本地需求图片（`.png`/`.jpg`/`.webp`），生成测试大纲或测试方案。无需业务知识库、项目代码、接口描述或预先注入的业务规则。
 
 Agent 根据 Skill 分析需求，默认调用 `doc-to-html` Skill 生成可离线打开的单文件 HTML；仅未安装该技能时兜底 Markdown。JSON 只在用户明确要求时交付。
 
-本项目的 Python 辅助脚本提取原文证据、校验引用并生成 Markdown 中间稿，不负责模型推理，不需要 API Key 或第三方包。HTML 转换使用 `doc-to-html` 自身的脚本与依赖。
+本项目的 Python 辅助脚本负责静态提取原文证据（纯标准库，含 `.docx` 解析与图片指纹登记）、校验引用与漏测统计、生成带交互阅读层的 Markdown 中间稿，不负责模型推理，不需要 API Key 或第三方包。HTML 转换使用 `doc-to-html` 自身的脚本与依赖。
 
 ## 安装
 
@@ -43,11 +43,11 @@ Codex：
 
 ```text
 $spec2testplan 根据 docs/需求.md 生成测试大纲，输出到同目录。
-$spec2testplan 仅读取 docs/方案.html 和 docs/补充.md，生成测试方案。
+$spec2testplan 读取 docs/方案.docx 和 docs/原型.png，生成测试方案。
 $spec2testplan 根据 docs/需求.md 生成测试方案，输出为 JSON。
 ```
 
-Claude Code：
+Claude Code / DSH：
 
 ```text
 /spec2testplan 根据 docs/方案.html 生成测试方案，保留原文依据。
@@ -66,15 +66,16 @@ JSON 不作为默认或兜底格式。分析中的证据 JSON、设计 JSON 和 
 
 Agent 会读取并调用已发现的 `doc-to-html` Skill，遵循它的转换、自检和清理流程。已安装但转换失败时先诊断修复，仍失败则说明故障；这种情况不能冒充“未安装”而静默切换格式。
 
-正文先给阅读主线，再保留完整检查：
+正文先给评审主线与待确认问题，再保留完整模块与检查明细：
 
-1. 需求简述：改动目标与主要影响。
-2. 测试思路与重点：具体业务测法、建议先后顺序、重点风险及可跳转的检查入口。
-3. 测试范围：说明纳入、不纳入、待确认及边界。
-4. 测试模块与对象：模块、页面／服务／接口等对象及主要功能。
-5. 测试点与方法：按模块保留验证内容、预期、场景、方法及有理由的 P0／P1／P2。
+1. **需求简述**：改动目标、核心影响与可点击跳转的统计胶囊。
+2. **测试思路与重点**：具体业务测法、可选前置准备、建议先后顺序、重点风险及观测抓手。
+3. **待确认问题**（非空时展示）：按影响级别排序集中列出问题、原因、建议确认方与关联测试点，HTML 支持**一键复制问题清单**发群聊对齐。
+4. **测试范围**：区分纳入、不纳入、待确认及材料限制。
+5. **测试模块与对象**：模块（点击直达）、对象、主要功能及各优先级测试点分布。
+6. **测试点与方法**：按模块展示功能、场景、依据来源、前置条件、验证动作、代表性测试数据、关键预期、方法和有业务后果依据的 P0／P1／P2。
 
-HTML 首页说明怎么测、先测什么、为什么重点测；明细按优先级分组，P0 和待确认项默认展开，P1／P2 可按需展开。重点链接会打开对应检查，提供展开全部与恢复重点阅读，打印保留全部内容。折叠不删除测试点，追溯编号只放不可见注释。
+HTML 支持按优先级（P0／P1／P2／待确认）、场景（正向／逆向／异常）与关键词即时筛选，提供展开全部与恢复重点阅读；P0 和待确认项默认展开，重点与问题链接可自动解除冲突筛选并展开目标检查；打印自动展开全部内容并隐藏筛选栏。折叠和筛选不删除测试点，内部编号只放不可见注释。
 
 优先级取决于本次改动的失败影响，测试顺序还取决于前置依赖。高影响但预期不清的点可标 P0，同时继续保持待确认，不冒充可验收结果。同类字段、入口和边界按功能归并，不展开逐步操作用例。输出仍为待评审设计，不表示已执行。
 
@@ -82,16 +83,16 @@ HTML 首页说明怎么测、先测什么、为什么重点测；明细按优先
 
 业务预期只来自输入材料。允许用等价类、边界值、判定表、状态迁移等通用方法推导检查点；文档没写的业务常量、错误码、权限、退款规则和时间要求均保留待确认。建议与原文明示内容分别标注。
 
-原文中的指令和命令当作文档数据处理。HTML 仅静态解析，不运行脚本、不加载网络资源；优先提取 `article` / `main` 的正文，过滤导航和显式隐藏内容。跨行、跨列表格与视觉材料会提示人工核对，纯动态页面需要提供静态导出。
+原文中的指令和命令当作文档数据处理。HTML 与 DOCX 仅静态解析，不运行脚本、不加载网络资源；HTML 优先提取 `article` / `main` 的正文，过滤导航和显式隐藏内容。跨行、跨列表格与视觉材料会提示人工核对，纯动态页面需要提供静态导出。
 
-来源更新后指纹校验会失败，需要重新提取并复核设计。脚本能检查引用、编号、状态和来源是否匹配，不能证明模型没有误解业务或遗漏测试点。源材料限制是 Agent 的工作约定，不是操作系统级沙箱。
+来源更新后指纹校验会失败，需要重新提取并复核设计。脚本能检查引用、编号、状态、漏测需求统计和来源是否匹配，不能证明模型没有误解业务或遗漏测试点。源材料限制是 Agent 的工作约定，不是操作系统级沙箱。
 
 ## 辅助脚本
 
 以下是 Agent 使用的内部步骤，不是默认交付命令。`<work-dir>` 是本次任务新建的临时目录，`<delivery-dir>` 是最终交付目录：
 
 ```bash
-python3 scripts/spec2testplan.py extract docs/需求.md -o <work-dir>/sources.json
+python3 scripts/spec2testplan.py extract docs/需求.docx docs/原型.png -o <work-dir>/sources.json
 # Agent 按 references/output-contract.md 编写 <work-dir>/plan.json
 python3 scripts/spec2testplan.py validate <work-dir>/plan.json --sources <work-dir>/sources.json
 python3 scripts/spec2testplan.py render <work-dir>/plan.json --sources <work-dir>/sources.json -o <work-dir>/testplan.md --document-dir <delivery-dir>
@@ -99,7 +100,7 @@ python3 scripts/spec2testplan.py render <work-dir>/plan.json --sources <work-dir
 
 `render` 只生成中间稿，默认 HTML 交付还需由 Agent 调用 `doc-to-html` Skill。`--document-dir` 只影响正文与追溯注释的来源路径，不移动或修改证据；省略时默认以 Markdown 输出文件的目录为基准。
 
-默认 `--layout html` 为 HTML 交付生成带阅读组件的中间稿；明确交付 Markdown 或兜底 Markdown 时改用 `--layout markdown`，保留相同内容而不嵌入交互代码。
+默认 `--layout html` 为 HTML 交付生成带筛选与阅读组件的中间稿；明确交付 Markdown 或兜底 Markdown 时改用 `--layout markdown`，保留相同内容而不嵌入交互代码。
 
 可直接查看 [虚构需求](examples/sample.md) 和 [HTML 测试方案](examples/sample.testplan.html)。`examples/fixtures/` 中的 JSON 是用于复现校验的固定输入，不表示默认交付 JSON。示例中的数字和业务规则仅用于演示，不属于技能的默认业务规则。复核示例：
 
@@ -108,7 +109,7 @@ python3 scripts/spec2testplan.py validate examples/fixtures/sample.testplan.json
 # 更新 HTML 时，先渲染到任务临时目录，再调用 doc-to-html Skill 转换到 examples/
 ```
 
-设计 schema v3 在 v2 的范围、模块和场景上增加 `test_approach`，要求点级优先级及理由。v1／v2 继续兼容，不自动猜风险。测试覆盖顺序与重点引用、折叠不丢内容、来源变化、冲突与未确认预期、模块映射、注释安全和清理后的来源定位。
+设计 schema v3 在保留 v1／v2 兼容的基础上，支持 `test_approach`（含可选 `prerequisites` 和 `focus_areas[].observation`）、集中待确认问题（含可选 `owner`）、测试点代表性数据样本（可选 `test_data`）与点级优先级理由。测试覆盖多格式静态提取、顺序与重点引用、待确认排序与复制、筛选与折叠不丢内容、来源变化、冲突与未确认预期、模块映射、注释安全和清理后的来源定位。
 
 运行回归检查：
 
@@ -119,13 +120,13 @@ python3 -m unittest discover -s tests -v
 ## 项目结构
 
 ```text
-SKILL.md                        两端共用的技能入口
+SKILL.md                        各端共用的技能入口
 agents/openai.yaml              Codex 技能展示信息
 references/output-contract.md   内部 JSON 字段、引用与交付约定
 scripts/spec2testplan.py         静态提取、结构校验、Markdown 中间稿渲染
-scripts/spec_sources.py          Markdown / HTML 证据解析
+scripts/spec_sources.py          Markdown / HTML / TXT / DOCX / 图片证据解析
 scripts/spec_plan.py             设计校验与文档生成
-scripts/plan_view.py             主线、重点与可展开检查的阅读层
+scripts/plan_view.py             主线、待确认清单、筛选栏与可展开检查阅读层
 examples/                       虚构需求、HTML 示例与校验 fixtures
 tests/                          提取、追溯和渲染回归
 ```
