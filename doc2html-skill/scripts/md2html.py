@@ -4,8 +4,10 @@
 
 特性：
   - 侧栏目录（h2/h3，滚动高亮；h2 分组可折叠、整栏可收起）+ 回到顶部 + 打印样式
-  - 分节楼层配色：各 h2 章节循环套用 8 色楼层色，标题带楼层号徽标，侧栏目录联动标色
-  - 表格自动加横向滚动圆角容器；SQL/JSON/JS/Python/Bash 轻量语法高亮
+  - 分节楼层配色：各 h2 章节循环套用 8 色楼层色，标题带楼层号徽标，侧栏目录与 h4 联动标色
+  - 表格自适应列宽：短值列/操作列/数值列自动防断行，超宽多列表支持长表头温和折行与左侧标识列智能冻结
+  - 规则表达增强：支持 h4 小节标题、GFM 语义提示框（[!IMPORTANT]/[!WARNING]/[!EXAMPLE]/[!TIP]/[!NOTE]）、[!RAW] 折叠逐字稿与 def_list 参数定义卡片
+  - SQL/JSON/JS/Python/Bash 轻量语法高亮
   - 本地图片默认 base64 内嵌（--link-images 可关闭），外链图片原样保留；大图支持独立预览、缩放与拖动
   - 文档头部的长元信息/修订记录 blockquote 自动折叠
   - Mermaid 代码块以源码形式保留（离线可用），如需图形化请由 agent 手绘 HTML/CSS 替换
@@ -31,12 +33,48 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 
 SKILL_DIR = pathlib.Path(__file__).resolve().parent.parent
 VENDOR_DIR = pathlib.Path(__file__).resolve().parent / "_vendor"
 MERMAID_RE = re.compile(r'<pre><code class="language-mermaid">.*?</code></pre>', re.S)
 IMG_RE = re.compile(r'''<img\b(?:"[^"]*"|'[^']*'|[^'"<>])*>''', re.I)
-HEADING_RE = re.compile(r"<h([23])>(.*?)</h[23]>", re.S)
+HEADING_RE = re.compile(r"<h([234])>(.*?)</h\1>", re.S)
+TAG_STRIP_RE = re.compile(r"<[^>]+>")
+BLOCKQUOTE_TOKEN_RE = re.compile(r"</?blockquote\b[^>]*>", re.I)
+TABLE_TOKEN_RE = re.compile(r"</?table\b[^>]*>", re.I)
+TR_RE = re.compile(r"<tr\b[^>]*>.*?</tr>", re.S | re.I)
+CELL_RE = re.compile(r"<(t[hd])\b([^>]*)>(.*?)</\1>", re.S | re.I)
+CODE_INLINE_RE = re.compile(r"<code\b([^>]*)>(.*?)</code>", re.S | re.I)
+DL_RE = re.compile(r"<dl\b[^>]*>(.*?)</dl>", re.S | re.I)
+DT_DD_RE = re.compile(r"<(dt|dd)\b[^>]*>(.*?)</\1>", re.S | re.I)
+CLASS_ATTR_RE = re.compile(r'''\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')''', re.I)
+PLACEHOLDER_CELLS = {"", "-", "—", "--", "–", "N/A", "n/a", "无", "/"}
+NUMERIC_CELL_RE = re.compile(
+    r"^[+\-±¥$€£~≈<>≤≥]?\s*[\d,]+(?:\.\d+)?"
+    r"(?:\s*(?:[%‰元次天日周月年时分秒]|mins?|ms|px|KB|MB|GB|万|亿|倍))?"
+    r"(?:\s*[~\-–—/]\s*[+\-±¥$€£]?\s*[\d,]+(?:\.\d+)?"
+    r"(?:\s*(?:[%‰元次天日周月年时分秒]|mins?|ms|万|亿|倍))?)?$",
+    re.I,
+)
+CALLOUT_META = {
+    "IMPORTANT": ("important", "约束", "核心约束"),
+    "CAUTION": ("important", "风险", "高风险提示"),
+    "WARNING": ("warning", "注意", "注意 / 待确认"),
+    "EXAMPLE": ("example", "示例", "计算示例 / 场景试算"),
+    "TIP": ("tip", "提示", "实践提示"),
+    "NOTE": ("note", "说明", "补充说明"),
+    "RAW": ("raw", "原文", "原图逐字转写原文"),
+}
+CALLOUT_START_RE = re.compile(
+    r"^\s*<p>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|EXAMPLE|RAW)\]",
+    re.I,
+)
+CALLOUT_FIRST_P_RE = re.compile(r"^\s*<p>([\s\S]*?)</p>([\s\S]*)$", re.I)
+CALLOUT_HEADER_RE = re.compile(
+    r"^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|EXAMPLE|RAW)\](?:[ \t]+([^\n]*))?$",
+    re.I,
+)
 FLOOR_COLORS = 8  # 楼层配色循环周期，与 CSS 中 --f1..--f8 一一对应
 
 
@@ -59,7 +97,7 @@ def ensure_deps() -> list[str]:
                 sys.path.insert(0, str(VENDOR_DIR))
         except subprocess.CalledProcessError:
             print("[doc-to-html] 警告：依赖安装失败，降级为基础渲染（表格/代码块可用，删除线不可用）", file=sys.stderr)
-    exts = ["tables", "fenced_code"]
+    exts = ["tables", "fenced_code", "def_list"]
     try:
         import markdown  # noqa: F401
         import pymdownx  # noqa: F401
@@ -75,6 +113,89 @@ def md_to_body(text: str, exts: list[str]) -> str:
 
 
 # ---------------------------------------------------------------- 后处理
+def _plain_text(fragment: str) -> str:
+    return " ".join(html.unescape(TAG_STRIP_RE.sub("", fragment)).split())
+
+
+def _display_width(text: str) -> int:
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in text)
+
+
+def _merge_classes(attrs: str, extra: list[str]) -> str:
+    classes = [c for c in extra if c]
+    if not classes:
+        return attrs
+    m = CLASS_ATTR_RE.search(attrs)
+    if m:
+        existing = (m.group(1) if m.group(1) is not None else m.group(2)).split()
+        merged = existing + [c for c in classes if c not in existing]
+        return attrs[:m.start()] + f'class="{" ".join(merged)}"' + attrs[m.end():]
+    sep = "" if (not attrs or attrs.startswith(" ")) else " "
+    return f' class="{" ".join(classes)}"{sep}{attrs}'
+
+
+def _replace_balanced_blocks(body: str, token_re: re.Pattern, transform) -> str:
+    """按标签嵌套深度定位顶层配对块并调用 transform(block_html) 替换。"""
+    out: list[str] = []
+    pos = 0
+    depth = 0
+    block_start = -1
+    for m in token_re.finditer(body):
+        tok = m.group(0)
+        is_close = tok.startswith("</")
+        if not is_close:
+            if depth == 0:
+                out.append(body[pos:m.start()])
+                block_start = m.start()
+            depth += 1
+        else:
+            if depth == 0:
+                continue
+            depth -= 1
+            if depth == 0 and block_start >= 0:
+                block = body[block_start:m.end()]
+                out.append(transform(block))
+                pos = m.end()
+                block_start = -1
+    out.append(body[pos:])
+    return "".join(out)
+
+
+def _split_outside_tags(fragment: str, seps: tuple[str, ...] = ("|", "｜")) -> tuple[str, str] | None:
+    """在 HTML 标签及 <code>/<a> 内文之外查找首个分隔符并拆分为 (left, right)。"""
+    in_tag = False
+    quote: str | None = None
+    tag_buf: list[str] = []
+    skip_depth = 0
+    for idx, ch in enumerate(fragment):
+        if in_tag:
+            tag_buf.append(ch)
+            if quote:
+                if ch == quote:
+                    quote = None
+            elif ch in ('"', "'"):
+                quote = ch
+            elif ch == ">":
+                in_tag = False
+                raw_tag = "".join(tag_buf[:-1]).strip().lower()
+                tag_name = raw_tag.split(None, 1)[0].rstrip("/") if raw_tag else ""
+                if tag_name in ("code", "a") and not raw_tag.endswith("/"):
+                    skip_depth += 1
+                elif tag_name in ("/code", "/a"):
+                    skip_depth = max(0, skip_depth - 1)
+                tag_buf.clear()
+        else:
+            if ch == "<":
+                in_tag = True
+                tag_buf.clear()
+            elif skip_depth == 0 and ch in seps:
+                left = fragment[:idx].strip()
+                right = fragment[idx + 1:].strip()
+                if left and right:
+                    return left, right
+    return None
+
+
 def fold_docmeta(body: str) -> str:
     """文档紧随标题的长元信息/修订 blockquote（>600 字符）折叠进 <details>。"""
     i = body.find("<blockquote>")
@@ -82,6 +203,9 @@ def fold_docmeta(body: str) -> str:
         return body
     j = body.find("</blockquote>", i)
     if j < 0:
+        return body
+    inner = body[i + len("<blockquote>"):j]
+    if CALLOUT_START_RE.match(inner):
         return body
     j += len("</blockquote>")
     if j - i < 600:
@@ -93,6 +217,261 @@ def fold_docmeta(body: str) -> str:
     ) + body[j:]
 
 
+def enhance_callouts(body: str) -> str:
+    """识别标准 GFM 提示框标记（[!IMPORTANT]/[!WARNING]/[!EXAMPLE]/[!TIP]/[!NOTE]）与 [!RAW] 折叠原稿。"""
+    def transform(block: str) -> str:
+        open_end = block.find(">")
+        close_start = block.rfind("</blockquote>")
+        if open_end < 0 or close_start < 0:
+            return block
+        inner = block[open_end + 1:close_start]
+        if not CALLOUT_START_RE.match(inner):
+            return block
+        pm = CALLOUT_FIRST_P_RE.match(inner)
+        if not pm:
+            return block
+        first_p, rest_after_p = pm.group(1), pm.group(2)
+        parts = re.split(r"(?:<br\s*/?>\s*|\r?\n)", first_p, maxsplit=1)
+        head_line = parts[0].strip()
+        rest_of_p = parts[1].strip() if len(parts) > 1 else ""
+        hm = CALLOUT_HEADER_RE.match(head_line)
+        if not hm:
+            return block
+        kind = hm.group(1).upper()
+        custom_title = (hm.group(2) or "").strip()
+        cls, badge, default_title = CALLOUT_META[kind]
+
+        body_chunks: list[str] = []
+        if rest_of_p:
+            body_chunks.append(f"<p>{rest_of_p}</p>")
+        if rest_after_p.strip():
+            body_chunks.append(rest_after_p.strip())
+
+        if not body_chunks and custom_title:
+            title_html = html.escape(default_title)
+            body_chunks.append(f"<p>{custom_title}</p>")
+        else:
+            title_html = custom_title or html.escape(default_title)
+
+        content_html = "\n".join(body_chunks)
+        if cls == "raw":
+            return (
+                f'<details class="raw-quote">'
+                f'<summary><span class="raw-badge">{badge}</span>'
+                f'<span class="raw-title">{title_html}</span>'
+                f'<span class="raw-hint">展开 / 收起</span></summary>'
+                f'<div class="raw-body">{content_html}</div>'
+                f'</details>'
+            )
+        return (
+            f'<div class="callout {cls}">'
+            f'<div class="callout-title"><span class="callout-badge">{badge}</span>'
+            f'<span>{title_html}</span></div>'
+            f'<div class="callout-body">{content_html}</div>'
+            f'</div>'
+        )
+
+    return _replace_balanced_blocks(body, BLOCKQUOTE_TOKEN_RE, transform)
+
+
+def enhance_def_lists(body: str) -> str:
+    """将 Markdown def_list 渲染为参数定义卡片组或规则卡片流。"""
+    def repl(m: re.Match) -> str:
+        inner = m.group(1)
+        items = DT_DD_RE.findall(inner)
+        if not items:
+            return m.group(0)
+        cards: list[tuple[str, list[str]]] = []
+        for tag, content in items:
+            if tag.lower() == "dt":
+                cards.append((content.strip(), []))
+            elif cards:
+                cards[-1][1].append(content.strip())
+        if not cards:
+            return m.group(0)
+
+        dd_texts = [_plain_text(" ".join(dds)) for _, dds in cards]
+        has_block_in_dd = any(
+            re.search(r"<(?:pre|table|blockquote|ul|ol)\b", " ".join(dds), re.I)
+            for _, dds in cards
+        )
+        avg_dd_width = (
+            sum(_display_width(t) for t in dd_texts) / len(dd_texts) if dd_texts else 0
+        )
+        use_grid = len(cards) >= 2 and not has_block_in_dd and avg_dd_width <= 260
+        dl_cls = "def-cards def-grid-2" if use_grid else "def-cards def-stack"
+
+        rendered_cards: list[str] = []
+        for term_html, dds in cards:
+            split = _split_outside_tags(term_html)
+            if split:
+                left, right = split
+                dt_html = (
+                    f'<dt class="def-head">'
+                    f'<span class="def-term">{left}</span>'
+                    f'<span class="def-meta">{right}</span>'
+                    f'</dt>'
+                )
+            else:
+                dt_html = f'<dt class="def-head"><span class="def-term">{term_html}</span></dt>'
+            dd_html = "".join(f'<dd class="def-body">{dd}</dd>' for dd in dds)
+            rendered_cards.append(f'<div class="def-card">{dt_html}{dd_html}</div>')
+        return f'<dl class="{dl_cls}">' + "".join(rendered_cards) + "</dl>"
+
+    return DL_RE.sub(repl, body)
+
+
+def _is_numeric_cell(text: str) -> bool:
+    return bool(NUMERIC_CELL_RE.match(text.strip()))
+
+
+def _mark_long_inline_code(cell_html: str) -> str:
+    """单元格内超长行内代码（如 JSON / URL）标记 code-long 允许折行，短芯片保持单行。"""
+    def repl(m: re.Match) -> str:
+        attrs, inner = m.group(1), m.group(2)
+        if _display_width(_plain_text(inner)) > 20:
+            attrs = _merge_classes(attrs, ["code-long"])
+        return f"<code{attrs}>{inner}</code>"
+
+    return CODE_INLINE_RE.sub(repl, cell_html)
+
+
+def enhance_tables(body: str) -> str:
+    """按列内容特征自动标注短列不换行、数值等宽、长列最小宽与超宽多列表表头折行/左侧列冻结。"""
+    def transform(table_html: str) -> str:
+        if "<table" in table_html[6:].lower():
+            return table_html
+        if re.search(r"\b(?:colspan|rowspan)\s*=", table_html, re.I):
+            return table_html
+        rows_raw = list(TR_RE.finditer(table_html))
+        if not rows_raw:
+            return table_html
+
+        parsed_rows: list[list[tuple[str, str, str]]] = []
+        for rm in rows_raw:
+            cells = [(cm.group(1).lower(), cm.group(2), cm.group(3)) for cm in CELL_RE.finditer(rm.group(0))]
+            if not cells:
+                return table_html
+            parsed_rows.append(cells)
+
+        header_cells = parsed_rows[0] if all(t == "th" for t, _, _ in parsed_rows[0]) else None
+        body_rows = parsed_rows[1:] if header_cells is not None else parsed_rows
+        if not body_rows:
+            return table_html
+
+        ncols = len(header_cells) if header_cells is not None else len(body_rows[0])
+        if ncols < 2 or any(len(r) != ncols for r in body_rows):
+            return table_html
+
+        is_wide_table = ncols >= 7
+        col_stats: list[dict] = []
+        for c in range(ncols):
+            h_text = _plain_text(header_cells[c][2]) if header_cells else ""
+            h_w = _display_width(h_text)
+            texts = [_plain_text(r[c][2]) for r in body_rows]
+            widths = [_display_width(t) for t in texts]
+            max_w = max(widths, default=0)
+            sorted_w = sorted(widths)
+            median_w = sorted_w[len(sorted_w) // 2] if sorted_w else 0
+            non_empty = [t for t in texts if t not in PLACEHOLDER_CELLS]
+            is_num = bool(non_empty) and all(_is_numeric_cell(t) for t in non_empty) and max_w <= 22
+            is_short = (max_w <= 16 and h_w <= 20) or is_num
+            is_semi_short = (not is_short) and (median_w <= 14) and (max_w <= 34)
+            is_long = max_w >= 38
+            is_mid = (not is_short) and (not is_semi_short) and (not is_long) and (max_w >= 17)
+            col_stats.append({
+                "h_w": h_w,
+                "max_w": max_w,
+                "median_w": median_w,
+                "num": is_num,
+                "nowrap": is_short,
+                "semi_short": is_semi_short,
+                "long": is_long,
+                "mid": is_mid,
+            })
+
+        has_flex_col = any(not st["nowrap"] for st in col_stats)
+        has_long_col = any(st["long"] for st in col_stats)
+
+        sticky_cols: list[int] = []
+        if is_wide_table and col_stats[0]["median_w"] <= 18:
+            sticky_cols.append(0)
+            if (
+                ncols >= 7
+                and col_stats[1]["nowrap"]
+                and not col_stats[1]["num"]
+                and col_stats[1]["max_w"] <= 12
+            ):
+                sticky_cols.append(1)
+
+        def build_cell(col_idx: int, tag: str, attrs: str, inner: str) -> str:
+            st = col_stats[col_idx]
+            classes: list[str] = []
+            extra_attrs = ""
+            if st["nowrap"]:
+                classes.append("col-nowrap")
+                if has_flex_col and not is_wide_table:
+                    classes.append("col-fit")
+            elif st["semi_short"]:
+                classes.append("col-min-sm")
+            elif st["long"] and ncols >= 4:
+                classes.append("col-wide")
+            elif st["mid"] and (ncols >= 4 or (ncols >= 3 and has_long_col)):
+                classes.append("col-mid")
+
+            if st["num"]:
+                classes.append("col-num")
+
+            if tag == "th":
+                if is_wide_table and st["h_w"] > 14:
+                    classes.append("th-wrap")
+            else:
+                inner = _mark_long_inline_code(inner)
+                if (
+                    col_idx == 0
+                    and not is_wide_table
+                    and st["nowrap"]
+                    and not st["num"]
+                    and has_flex_col
+                ):
+                    classes.append("col-key")
+
+            if col_idx in sticky_cols:
+                classes.append("sticky-col")
+                if col_idx == sticky_cols[-1]:
+                    classes.append("sticky-edge")
+                extra_attrs = f' data-sticky="{sticky_cols.index(col_idx) + 1}"'
+
+            merged = _merge_classes(attrs, classes)
+            return f"<{tag}{merged}{extra_attrs}>{inner}</{tag}>"
+
+        out_parts: list[str] = []
+        last = 0
+        for rm in rows_raw:
+            out_parts.append(table_html[last:rm.start()])
+            row_str = rm.group(0)
+            c_idx = {"n": 0}
+
+            def cell_repl(cm: re.Match) -> str:
+                idx = c_idx["n"]
+                c_idx["n"] += 1
+                return build_cell(idx, cm.group(1).lower(), cm.group(2), cm.group(3))
+
+            out_parts.append(CELL_RE.sub(cell_repl, row_str))
+            last = rm.end()
+        out_parts.append(table_html[last:])
+        rebuilt = "".join(out_parts)
+
+        if is_wide_table:
+            open_m = re.match(r"<table\b([^>]*)>", rebuilt, re.I)
+            if open_m:
+                merged_tbl = _merge_classes(open_m.group(1), ["tbl-wide"])
+                rebuilt = f"<table{merged_tbl}>" + rebuilt[open_m.end():]
+        return rebuilt
+
+    return _replace_balanced_blocks(body, TABLE_TOKEN_RE, transform)
+
+
 def mark_mermaid(body: str) -> str:
     return MERMAID_RE.sub(
         lambda m: m.group(0).replace('<pre><code class="language-mermaid">',
@@ -102,10 +481,10 @@ def mark_mermaid(body: str) -> str:
 
 
 def assign_heading_ids(body: str) -> tuple[str, list[tuple[int, str, str, int]]]:
-    """给 h2/h3 分配 sec-N 锚点与楼层配色类，返回 (body, [(level, id, label, floor), ...])。
+    """给 h2/h3 分配 sec-N 锚点与楼层配色类，并让 h4 继承所属楼层配色。
 
     floor 是该标题所属 h2 楼层的序号（从 1 起）；h2 自身即开启新楼层。
-    配色类 fl-N 按 FLOOR_COLORS 循环，楼层号徽标用真实序号。
+    配色类 fl-N 按 FLOOR_COLORS 循环，楼层号徽标用真实序号；h4 不收录进目录。
     """
     entries: list[tuple[int, str, str, int]] = []
     counter = {"n": 0}
@@ -114,11 +493,13 @@ def assign_heading_ids(body: str) -> tuple[str, list[tuple[int, str, str, int]]]
     def repl(m: re.Match) -> str:
         level = int(m.group(1))
         inner = m.group(2)
-        label = html.unescape(re.sub(r"<[^>]+>", "", inner)).strip()
         if level == 2:
             floor["n"] += 1
         seq = floor["n"] or 1
         f = (seq - 1) % FLOOR_COLORS + 1
+        if level == 4:
+            return f'<h4 class="fl-{f}">{inner}</h4>'
+        label = html.unescape(re.sub(r"<[^>]+>", "", inner)).strip()
         sid = f"sec-{counter['n']}"
         counter["n"] += 1
         entries.append((level, sid, label, f))
@@ -270,9 +651,14 @@ h3{font-size:17.5px;margin:38px 0 14px;scroll-margin-top:24px;display:flex;align
 h3::before{content:'';flex:0 0 auto;width:7px;height:7px;border-radius:2px;background:currentColor;transform:rotate(45deg) translateY(-1px)}
 h2.fl-1{color:var(--f1)}h2.fl-2{color:var(--f2)}h2.fl-3{color:var(--f3)}h2.fl-4{color:var(--f4)}h2.fl-5{color:var(--f5)}h2.fl-6{color:var(--f6)}h2.fl-7{color:var(--f7)}h2.fl-8{color:var(--f8)}
 h3.fl-1{color:var(--f1)}h3.fl-2{color:var(--f2)}h3.fl-3{color:var(--f3)}h3.fl-4{color:var(--f4)}h3.fl-5{color:var(--f5)}h3.fl-6{color:var(--f6)}h3.fl-7{color:var(--f7)}h3.fl-8{color:var(--f8)}
+h4{font-size:14.8px;font-weight:700;color:#1f2430;margin:24px 0 10px;padding-left:10px;border-left:3px solid var(--accent);line-height:1.45;letter-spacing:.1px}
+h4.fl-1{border-left-color:var(--f1)}h4.fl-2{border-left-color:var(--f2)}h4.fl-3{border-left-color:var(--f3)}h4.fl-4{border-left-color:var(--f4)}h4.fl-5{border-left-color:var(--f5)}h4.fl-6{border-left-color:var(--f6)}h4.fl-7{border-left-color:var(--f7)}h4.fl-8{border-left-color:var(--f8)}
 .fl-badge{display:inline-block;min-width:20px;height:20px;margin-right:10px;padding:0 6px;border:1.5px solid currentColor;border-radius:6px;font-size:12px;font-weight:700;line-height:17px;text-align:center;vertical-align:3px;letter-spacing:.5px;opacity:.9}
 p{margin:12px 0}
-li{margin:6px 0}
+ul,ol{padding-left:22px;margin:12px 0}
+li{margin:7px 0}
+li>ul,li>ol{margin:6px 0 8px}
+li::marker{color:#8c93a8;font-weight:600}
 a{color:var(--accent);text-decoration:none;border-bottom:1px solid #d8dcfa}
 a:hover{border-bottom-color:var(--accent)}
 strong{color:#14171d}
@@ -280,6 +666,48 @@ hr{border:0;border-top:1px solid var(--line);margin:44px 0}
 blockquote{margin:18px 0;padding:12px 20px;background:#f8f9ff;border-left:3px solid #bcc3f8;border-radius:0 10px 10px 0;color:#3a3f4a;font-size:14px}
 blockquote p{margin:9px 0}
 blockquote blockquote{background:transparent;border-left-color:#dfe2fa;margin:10px 0}
+.callout{margin:18px 0;padding:13px 18px;border-radius:11px;border:1px solid var(--line);border-left-width:4px;background:#fff;font-size:14px;line-height:1.75}
+.callout-title{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;margin:0 0 7px}
+.callout-badge{display:inline-flex;align-items:center;justify-content:center;padding:1px 7px;border-radius:6px;font-size:11.5px;font-weight:700;line-height:1.5;flex:0 0 auto}
+.callout-body p{margin:6px 0}
+.callout-body p:first-child{margin-top:0}
+.callout-body p:last-child,.callout-body ul:last-child,.callout-body ol:last-child,.callout-body pre:last-child{margin-bottom:0}
+.callout-body ul,.callout-body ol{margin:6px 0;padding-left:20px}
+.callout.important{background:#fff6f7;border-color:#fecdd3;border-left-color:#e11d48;color:#3b1822}
+.callout.important .callout-title{color:#be123c}
+.callout.important .callout-badge{background:#ffe4e6;color:#be123c}
+.callout.warning{background:#fffbeb;border-color:#fde68a;border-left-color:#d97706;color:#452c07}
+.callout.warning .callout-title{color:#b45309}
+.callout.warning .callout-badge{background:#fef3c7;color:#b45309}
+.callout.example,.callout.tip{background:#f4fbfa;border-color:#bfe8e2;border-left-color:#0f766e;color:#173835}
+.callout.example .callout-title,.callout.tip .callout-title{color:#0f766e}
+.callout.example .callout-badge,.callout.tip .callout-badge{background:#ccfbf1;color:#0f766e}
+.callout.note{background:#f6f8ff;border-color:#dce2fc;border-left-color:var(--accent);color:#2b3147}
+.callout.note .callout-title{color:var(--accent)}
+.callout.note .callout-badge{background:var(--soft);color:var(--accent)}
+details.raw-quote{margin:18px 0;border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden}
+details.raw-quote summary{cursor:pointer;list-style:none;padding:11px 16px;font-weight:600;font-size:13.5px;color:#4b5563;background:#f9fafc;display:flex;align-items:center;gap:8px;user-select:none}
+details.raw-quote summary::-webkit-details-marker{display:none}
+details.raw-quote summary::before{content:'▸';transition:.18s;display:inline-block;color:#64748b}
+details.raw-quote[open] summary::before{transform:rotate(90deg)}
+details.raw-quote .raw-badge{font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:6px;background:#eef2f7;color:#475569}
+details.raw-quote .raw-hint{margin-left:auto;font-size:12px;color:#94a3b8;font-weight:400}
+details.raw-quote .raw-body{padding:12px 18px 16px;border-top:1px solid var(--line);font-size:13.5px;color:#475569}
+details.raw-quote .raw-body p{margin:8px 0}
+.def-cards{display:grid;gap:12px;margin:14px 0 20px;padding:0}
+.def-cards.def-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.def-cards.def-stack{grid-template-columns:1fr}
+.def-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:13px 16px;display:flex;flex-direction:column;gap:8px;transition:border-color .16s,box-shadow .16s}
+.def-card:hover{border-color:#c9d2fa;box-shadow:0 3px 12px rgba(30,41,99,.05)}
+.def-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0;padding-bottom:8px;border-bottom:1px dashed #eaedf5;font-weight:700;font-size:14px;color:#14171d}
+.def-term{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap}
+.def-term>code:first-child{display:inline-flex;align-items:center;justify-content:center;min-width:26px;padding:1px 8px;border-radius:7px;background:var(--soft);color:var(--code);border:1px solid #d5dafc;font-size:12.5px;font-weight:700}
+.def-meta{font-size:12.5px;font-weight:600;color:#0f766e;background:#ecfbf7;border:1px solid #bfece0;padding:2px 9px;border-radius:999px;white-space:nowrap}
+.def-meta code{background:transparent;color:inherit;padding:0;font-size:1em;font-weight:700}
+.def-body{margin:0;font-size:13.8px;line-height:1.7;color:#3c4352}
+.def-body p{margin:6px 0}
+.def-body p:first-child{margin-top:0}
+.def-body p:last-child{margin-bottom:0}
 details.docmeta{margin:24px 0;border:1px solid var(--line);border-radius:14px;background:#fff;overflow:hidden}
 details.docmeta summary{cursor:pointer;list-style:none;padding:14px 20px;font-weight:600;font-size:14.5px;color:var(--accent);background:#fbfbff;display:flex;align-items:center;gap:8px}
 details.docmeta summary::-webkit-details-marker{display:none}
@@ -295,13 +723,32 @@ pre code .tok-str{color:#0e7a4e}
 pre code .tok-com{color:#9aa1af;font-style:italic}
 pre.mermaid-src{border-style:dashed;background:#fcfcff}
 pre.mermaid-src code{color:#5a5f8a}
-.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:#fff;margin:18px 0}
+.tw{position:relative;overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:#fff;margin:18px 0}
+.tw.is-scrollable{box-shadow:inset -12px 0 12px -12px rgba(24,33,77,.18)}
+.tw.is-scrollable.is-scroll-end{box-shadow:none}
+.tw-hint{font-size:12px;color:#6d7380;margin:-10px 0 16px;text-align:right}
 table{border-collapse:collapse;width:100%;font-size:13.5px;line-height:1.7}
-th{background:#f4f5fa;font-weight:600;color:#333a45;text-align:left;font-size:12.8px;white-space:nowrap}
+th{background:#f4f5fa;font-weight:600;color:#333a45;text-align:left;font-size:13px;white-space:nowrap}
 th,td{padding:9px 14px;border-bottom:1px solid var(--line);vertical-align:top}
 tr:last-child td{border-bottom:0}
-tbody tr:hover{background:#fafbff}
+tbody tr:hover td{background:#fafbff}
 td code,th code{font-size:.88em}
+td code:not(.code-long){white-space:nowrap}
+th.col-nowrap,td.col-nowrap{white-space:nowrap}
+th.col-fit,td.col-fit{width:1%}
+td.col-key{font-weight:600;color:#1c212c;background:#fafbfe}
+th.col-num,td.col-num{white-space:nowrap;font-variant-numeric:tabular-nums}
+th.col-min-sm,td.col-min-sm{min-width:132px}
+th.col-mid,td.col-mid{min-width:156px}
+th.col-wide,td.col-wide{min-width:210px}
+table.tbl-wide{font-size:13px}
+table.tbl-wide th,table.tbl-wide td{padding:8px 12px}
+table.tbl-wide th.th-wrap{white-space:normal;min-width:112px;max-width:156px;line-height:1.4;vertical-align:bottom}
+table.tbl-wide.sticky-active th.sticky-col,table.tbl-wide.sticky-active td.sticky-col{position:sticky;z-index:2}
+table.tbl-wide.sticky-active th.sticky-col{z-index:4;background:#f4f5fa}
+table.tbl-wide.sticky-active td.sticky-col{background:#fff}
+table.tbl-wide.sticky-active tbody tr:hover td.sticky-col{background:#fafbff}
+table.tbl-wide.sticky-active .sticky-edge{box-shadow:6px 0 10px -6px rgba(24,33,77,.16);border-right:1px solid #e2e6f3}
 img{max-width:100%;border-radius:10px;border:1px solid var(--line)}
 img.img-missing{opacity:.55;border-style:dashed;padding:14px}
 figure{margin:22px 0}
@@ -309,8 +756,9 @@ figcaption{color:#9aa0b5;font-size:12.5px;text-align:center;margin-top:8px}
 #totop{position:fixed;right:26px;bottom:26px;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--accent);font-size:18px;cursor:pointer;box-shadow:0 4px 14px rgba(30,35,90,.12);opacity:0;pointer-events:none;transition:.25s;z-index:20}
 #totop.show{opacity:1;pointer-events:auto}
 .foot{margin-top:70px;padding-top:18px;border-top:1px solid var(--line);color:#9aa0b5;font-size:12.5px;text-align:center}
-@media print{.sidebar,#side-toggle,#totop{display:none}.main{margin-left:0}.wrap{max-width:100%;padding:0}.tw,pre{overflow:visible}body{background:#fff}h2{break-after:avoid}tr,pre{break-inside:avoid}details.docmeta{display:block}details.docmeta[open] summary{display:none}}
+@media print{.sidebar,#side-toggle,#totop,.tw-hint{display:none}.main{margin-left:0}.wrap{max-width:100%;padding:0}.tw,pre{overflow:visible;box-shadow:none}body{background:#fff}h2,h4{break-after:avoid}tr,pre,.callout,.def-card{break-inside:avoid}table.tbl-wide.sticky-active th.sticky-col,table.tbl-wide.sticky-active td.sticky-col{position:static!important;left:auto!important;box-shadow:none!important}details.docmeta{display:block}details.docmeta[open] summary{display:none}}
 @media (max-width:1020px){.sidebar{position:static;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--line);transform:none}#side-toggle{display:none}#toc{display:none}.main{margin-left:0;transition:none}.wrap{padding:34px 22px 60px}body.side-hidden .sidebar{transform:none}body.side-hidden .main{margin-left:0}}
+@media (max-width:740px){.def-cards.def-grid-2{grid-template-columns:1fr}}
 """
 
 CSS += """
@@ -355,7 +803,8 @@ JS = r"""
    sideToggle.textContent=h?'›':'‹';
    sideToggle.title=h?'展开侧栏':'收起侧栏';}}
  if(sideToggle)sideToggle.addEventListener('click',function(){
-  setSide(!document.body.classList.contains('side-hidden'));});
+  setSide(!document.body.classList.contains('side-hidden'));
+  setTimeout(syncTables,300);});
  groups.forEach(function(g){
   var car=g.querySelector('.car');if(!car)return;
   car.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();g.classList.toggle('closed');});});
@@ -373,9 +822,44 @@ JS = r"""
    var tb=toc.getBoundingClientRect(),ab=act.getBoundingClientRect(),rel=ab.top-tb.top;
    if(rel<0||rel>tb.height-46)toc.scrollTop+=rel-tb.height/2+20;}}
  addEventListener('scroll',spy,{passive:true});spy();
+ var tableWraps=[];
  document.querySelectorAll('.content table').forEach(function(t){
   var w=document.createElement('div');w.className='tw';
-  t.parentNode.insertBefore(w,t);w.appendChild(t);});
+  t.parentNode.insertBefore(w,t);w.appendChild(t);
+  var hint=null;
+  if(t.classList.contains('tbl-wide')){
+   hint=document.createElement('div');hint.className='tw-hint';
+   hint.textContent='↔ 宽表支持左右滑动查看全部列';hint.hidden=true;
+   w.parentNode.insertBefore(hint,w.nextSibling);
+  }
+  w.addEventListener('scroll',function(){
+   w.classList.toggle('is-scroll-end',w.scrollLeft+w.clientWidth>=w.scrollWidth-2);
+  },{passive:true});
+  tableWraps.push({w:w,t:t,hint:hint});
+ });
+ function syncTables(){
+  tableWraps.forEach(function(item){
+   var w=item.w,t=item.t,hint=item.hint;
+   var overflow=t.scrollWidth>w.clientWidth+2;
+   w.classList.toggle('is-scrollable',overflow);
+   w.classList.toggle('is-scroll-end',!overflow||w.scrollLeft+w.clientWidth>=w.scrollWidth-2);
+   if(hint)hint.hidden=!overflow;
+   if(!t.classList.contains('tbl-wide'))return;
+   var c1=t.querySelectorAll('[data-sticky="1"]'),c2=t.querySelectorAll('[data-sticky="2"]');
+   var h1=t.querySelector('th[data-sticky="1"]'),h2=t.querySelector('th[data-sticky="2"]');
+   var w1=h1?Math.round(h1.getBoundingClientRect().width):0;
+   var w2=h2?Math.round(h2.getBoundingClientRect().width):0;
+   var allowSticky=overflow&&w1>0&&(w1+w2)<=w.clientWidth*0.48;
+   t.classList.toggle('sticky-active',allowSticky);
+   c1.forEach(function(el){el.style.left=allowSticky?'0px':'';});
+   c2.forEach(function(el){el.style.left=allowSticky?(w1+'px'):'';});
+  });
+ }
+ syncTables();
+ addEventListener('resize',syncTables);
+ document.querySelectorAll('.content details').forEach(function(d){
+  d.addEventListener('toggle',syncTables);
+ });
  var LANG_COMMENTS={sql:'--',python:'#',bash:'#',sh:'#',yaml:'#',yml:'#',toml:'#',
   js:'//',javascript:'//',ts:'//',typescript:'//',java:'//',c:'//',cpp:'//',go:'//',rust:'//',json:null,mermaid:null};
  var LANG_KW={
@@ -637,6 +1121,9 @@ def convert(inputs: list[str], args) -> pathlib.Path:
 
     body = md_to_body(raw, exts)
     body = fold_docmeta(body)
+    body = enhance_callouts(body)
+    body = enhance_def_lists(body)
+    body = enhance_tables(body)
     body = mark_mermaid(body)
     body, toc_entries = assign_heading_ids(body)
 
@@ -650,18 +1137,24 @@ def convert(inputs: list[str], args) -> pathlib.Path:
     toc, sidefoot = build_toc(toc_entries)
     chips = build_chips(sources, raw)
     footer = f"由 doc-to-html · md2html.py 生成 · {datetime.date.today().isoformat()}"
+    css = CSS.replace("__ACCENT__", args.accent)
 
-    page = (HTML_SHELL
-            .replace("__TITLE__", html.escape(title))
-            .replace("__SUBTITLE__", html.escape(subtitle))
-            .replace("__ACCENT__", args.accent)
-            .replace("__CSS__", CSS)
-            .replace("__TOC__", toc)
-            .replace("__SIDEFOOT__", sidefoot)
-            .replace("__CHIPS__", chips)
-            .replace("__BODY__", body)
-            .replace("__FOOTER__", html.escape(footer))
-            .replace("__JS__", JS))
+    replacements = {
+        "__TITLE__": html.escape(title),
+        "__SUBTITLE__": html.escape(subtitle),
+        "__CSS__": css,
+        "__TOC__": toc,
+        "__SIDEFOOT__": sidefoot,
+        "__CHIPS__": chips,
+        "__BODY__": body,
+        "__FOOTER__": html.escape(footer),
+        "__JS__": JS,
+    }
+    page = re.sub(
+        r"__(?:TITLE|SUBTITLE|CSS|TOC|SIDEFOOT|CHIPS|BODY|FOOTER|JS)__",
+        lambda m: replacements[m.group(0)],
+        HTML_SHELL,
+    )
 
     out = pathlib.Path(args.output).expanduser() if args.output else pathlib.Path(inputs[0]).with_suffix(".html")
     out.write_text(page, encoding="utf-8")
