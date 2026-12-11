@@ -1,18 +1,17 @@
-# 测试分析框架（提炼测试点）
+# 提炼测试点（test-points）
 
-维护 `extract-test-points`（提炼测试点）技能，专注从 PRD、需求变更、原型图、截图或零散需求说明中深度拆解可追溯的高质量测试点，主动识别规则冲突、隐性边界与漏测盲区。
+维护 `test-points`（提炼测试点）技能，专注从 PRD、需求变更、原型图、截图或零散需求说明中深度拆解可追溯的高质量测试点，主动识别规则冲突、隐性边界与漏测盲区。
 
-> 说明：原 `generate-test-cases` 技能已移除，本包仅保留并持续优化 `extract-test-points`。
+> 说明：本包原名 `test-analysis-framework`（技能名 `extract-test-points`），已移除旧 `generate-test-cases` 技能、拍平目录结构并统一更名为 `test-points`。
 
 ## 目录结构
 
 ```text
-test-analysis-framework/
-├── skill-extract-test-points/      # 提炼测试点技能
-│   ├── SKILL.md                    # 各端共用的技能入口
-│   ├── agents/openai.yaml          # Codex 展示信息
-│   ├── references/                 # 扫描视角、解析规则、数据契约与按需图模板
-│   └── scripts/                    # 校验渲染脚本与 Mermaid 生成器
+test-points/
+├── SKILL.md                        # 各端共用的技能入口
+├── agents/openai.yaml              # Codex 展示信息
+├── references/                     # 扫描视角、解析规则、数据契约与按需图模板
+├── scripts/                        # 校验渲染脚本与 Mermaid 生成器
 ├── tests/                          # 单元测试
 ├── clean.sh                        # 可选工作区清理脚本
 ├── CLEAN_USAGE.md                  # 清理脚本说明
@@ -33,18 +32,18 @@ test-analysis-framework/
 
 ```bash
 cd ..                       # 技能总仓库根目录
-python3 manage.py sync extract-test-points --platform all
-python3 manage.py check extract-test-points --platform all
+python3 manage.py sync test-points --platform all
+python3 manage.py check test-points --platform all
 ```
 
 支持平台与调用方式：
 
 | 平台 | 调用方式 |
 | --- | --- |
-| Codex | `$extract-test-points 根据 docs/需求.md 和 docs/原型.png 提炼测试点` |
-| Claude Code | `/extract-test-points 根据 docs/需求.md 提炼测试点` |
-| DSH | `/extract-test-points 根据 docs/需求.md 提炼测试点` |
-| Antigravity | 自然语言或点名 `extract-test-points` |
+| Codex | `$test-points 根据 docs/需求.md 和 docs/原型.png 提炼测试点` |
+| Claude Code | `/test-points 根据 docs/需求.md 提炼测试点` |
+| DSH | `/test-points 根据 docs/需求.md 提炼测试点` |
+| Antigravity | 自然语言或点名 `test-points` |
 
 ## 运行测试
 

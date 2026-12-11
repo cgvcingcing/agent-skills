@@ -4,7 +4,7 @@
     "doc2html-skill": {"path": "doc2html-skill", "url": "https://github.com/cgvcingcing/agent-skills.git"},
     "interaction-flow": {"path": "interaction-flow", "url": "https://github.com/cgvcingcing/agent-skills.git"},
     "spec2testplan-skill": {"path": "spec2testplan-skill", "url": "https://github.com/cgvcingcing/agent-skills.git"},
-    "test-analysis-framework": {"path": "test-analysis-framework", "url": "https://github.com/cgvcingcing/agent-skills.git"},
+    "test-points": {"path": "test-points", "url": "https://github.com/cgvcingcing/agent-skills.git"},
     "test-handoff": {"path": "test-handoff", "url": "https://github.com/cgvcingcing/agent-skills.git"}
   },
   "platforms": {
@@ -46,9 +46,9 @@
       ],
       "dependencies": [{"name": "doc-to-html", "kind": "recommended", "reason": "default HTML output"}]
     },
-    "extract-test-points": {
-      "repository": "test-analysis-framework",
-      "source": "skill-extract-test-points",
+    "test-points": {
+      "repository": "test-points",
+      "source": ".",
       "platforms": ["codex", "claude", "dsh", "antigravity"],
       "resources": ["SKILL.md", "agents", "references", "scripts"]
     },

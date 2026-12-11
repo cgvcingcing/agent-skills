@@ -45,8 +45,8 @@ def check_installations():
             ('doc-to-html', 'scripts/md2html.py'),
             ('interaction-flow', 'scripts/render_flow.py'),
             ('spec2testplan', 'scripts/spec2testplan.py'),
-            ('extract-test-points', 'scripts/testpoint_formatter.py'),
-            ('extract-test-points', 'scripts/diagram_generator.py'),
+            ('test-points', 'scripts/testpoint_formatter.py'),
+            ('test-points', 'scripts/diagram_generator.py'),
             ('test-handoff', 'scripts/render_form.py'),
         ]
         for name, relative in helpers:
@@ -65,7 +65,7 @@ def check_installations():
             }],
         }, ensure_ascii=False), encoding='utf-8')
         report_md = scratch / 'points.md'
-        invoke([sys.executable, str(roots['codex'] / 'skills/extract-test-points/scripts/testpoint_formatter.py'),
+        invoke([sys.executable, str(roots['codex'] / 'skills/test-points/scripts/testpoint_formatter.py'),
                 '--input', str(points), '--output', str(report_md)])
         rendered_text = report_md.read_text(encoding='utf-8')
         if 'TP-001' not in rendered_text or 'REQ-001' not in rendered_text:
@@ -89,7 +89,7 @@ def main():
         ('doc-to-html', ROOT / 'doc2html-skill'),
         ('interaction-flow', ROOT / 'interaction-flow'),
         ('spec2testplan', ROOT / 'spec2testplan-skill'),
-        ('extract-test-points', ROOT / 'test-analysis-framework'),
+        ('test-points', ROOT / 'test-points'),
         ('test-handoff', ROOT / 'test-handoff'),
     ]
     report = {'checked_at': datetime.now(timezone.utc).isoformat(), 'suites': []}

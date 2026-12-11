@@ -1,5 +1,5 @@
 ---
-name: extract-test-points
+name: test-points
 description: 从 PRD、需求变更、原型图、截图或零散说明中深度拆解可追溯的高质量测试点，主动识别规则冲突、隐性边界与漏测盲区，输出按模块组织的精简 Markdown 评审清单（可选导出 JSON 或调用 doc-to-html 转 HTML）。用户要求提炼测试点、拆解需求测试点、评审查漏或找边界异常时使用。
 ---
 
@@ -9,15 +9,15 @@ description: 从 PRD、需求变更、原型图、截图或零散说明中深度
 
 ## 调用与技能分工
 
-- Codex：`$extract-test-points 根据 docs/需求.md 和 docs/原型.png 提炼测试点`
-- Claude Code / DSH：`/extract-test-points 分析当前需求改动，重点查漏边界和异常测试点`
-- Antigravity：直接说“帮我把这份需求和截图提炼成测试点”，或点名 `extract-test-points`
+- Codex：`$test-points 根据 docs/需求.md 和 docs/原型.png 提炼测试点`
+- Claude Code / DSH：`/test-points 分析当前需求改动，重点查漏边界和异常测试点`
+- Antigravity：直接说“帮我把这份需求和截图提炼成测试点”，或点名 `test-points`
 - **强约束：树外输出与仓库零污染（Out-of-Tree Output）**：
   - 脚本与参考文档相对正在读取的本 `SKILL.md` 只读定位；输入材料直接按用户提供的路径读取，**不要求搬运到固定 `workspace/` 目录**。
   - **最终产物只写入用户本次明确指定的输出路径/目录**；若用户未指定输出位置，**必须先向用户确认目标路径**，严禁默认把测试点清单、JSON、图表或任何中间文件写入当前项目、代码仓库、技能源码仓或技能安装目录。
   - 所有过程文件（如 `testpoints.json`、临时 `.mmd`、中间提取稿）**一律创建在系统临时目录**（如 `mktemp -d`），任务完成后整目录清理；原始输入只读不修改。
 - **技能分工**：
-  - 只需快速吃透需求、深挖测试点、找规则漏洞和边界异常、产出轻量清单 → 本技能（`extract-test-points`）；
+  - 只需快速吃透需求、深挖测试点、找规则漏洞和边界异常、产出轻量清单 → 本技能（`test-points`）；
   - 需要完整的测试策划（测试主线、执行阶段顺序、范围边界、重点风险与可筛选交互 HTML 方案）→ 使用 `spec2testplan`；
   - 需要先梳理跨系统/多角色业务闭环并画主图 → 使用 `interaction-flow`；
   - 需要将 Markdown 清单转成美观离线 HTML → 调用已安装的 `doc-to-html`。

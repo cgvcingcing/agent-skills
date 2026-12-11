@@ -1,7 +1,7 @@
 interface:
   display_name: "提炼测试点"
   short_description: "深度拆解需求与原型图，挖掘高价值测试点、边界异常与规则冲突"
-  default_prompt: "使用 $extract-test-points 深度拆解指定需求与原型图，识别规则冲突和待确认问题，按模块提炼去重、可追溯的高质量测试点清单。"
+  default_prompt: "使用 $test-points 深度拆解指定需求与原型图，识别规则冲突和待确认问题，按模块提炼去重、可追溯的高质量测试点清单。"
 
 policy:
   allow_implicit_invocation: true

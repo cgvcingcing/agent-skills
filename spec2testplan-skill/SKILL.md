@@ -16,7 +16,7 @@ description: 读取用户指定的需求文档（Markdown、HTML、Word、纯文
 - Antigravity：直接说“根据 docs/需求.md 生成测试方案”，或点名 `spec2testplan`
 - **技能分工**：
   - 需要测试策划、执行顺序、范围边界、重点风险与交互式 HTML 评审方案 → 本技能（`spec2testplan`）；
-  - 只需快速拆解零散需求、多维度深挖细粒度测试点与漏测盲区 → 使用 `extract-test-points`；
+  - 只需快速拆解零散需求、多维度深挖细粒度测试点与漏测盲区 → 使用 `test-points`；
   - 需要先理清跨系统/多角色业务闭环并画主图 → 使用 `interaction-flow`；
   - 需要开发填写配置/服务/日志/库表/测试数据交接表 → 使用 `test-handoff`。
 

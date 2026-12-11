@@ -9,7 +9,7 @@
 | `doc2html-skill` | 4 | 404 |
 | `interaction-flow` | 2 | 404 |
 | `spec2testplan-skill` | 3 | 404 |
-| `test-analysis-framework` | 3 | 404 |
+| `test-analysis-framework`（现总仓目录已更名为 `test-points/`） | 3 | 404 |
 | `test-handoff` | 7 | 404 |
 
 五个仓库均无 Issue、PR、Release、已创建的 Wiki、star 或 fork。仓库元数据仍保存为 JSON，便于查阅原配置。
