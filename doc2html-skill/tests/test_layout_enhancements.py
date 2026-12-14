@@ -145,7 +145,8 @@ class RuleComponentsAndAccentTests(unittest.TestCase):
             "</dl>"
         )
         out = enhance_def_lists(dl_html)
-        self.assertIn('<dl class="def-cards def-grid-2">', out)
+        self.assertIn('<dl class="def-cards def-stack">', out)
+        self.assertNotIn("def-grid-2", out)
         self.assertIn('<span class="def-term"><code>X</code> 优惠时效</span><span class="def-meta">默认 <code>60 mins</code></span>', out)
         self.assertIn('<span class="def-term"><code>a | b</code> 逻辑条件</span><span class="def-meta">默认 <code>true</code></span>', out)
 
@@ -193,7 +194,8 @@ class RuleComponentsAndAccentTests(unittest.TestCase):
         self.assertIn("<code>__ACCENT__</code>", page)
         self.assertIn("<code>__FOOTER__</code>", page)
         self.assertIn("<code>__JS__</code>", page)
-        self.assertIn('<dl class="def-cards def-grid-2">', page)
+        self.assertIn('<dl class="def-cards def-stack">', page)
+        self.assertNotIn("def-grid-2", page)
         self.assertIn('<div class="callout important">', page)
         self.assertIn('<h4 class="fl-1">1. 参数定义</h4>', page)
 

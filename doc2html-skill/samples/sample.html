@@ -64,8 +64,8 @@ h4{font-size:14.8px;font-weight:700;color:#1f2430;margin:24px 0 10px;padding-lef
 h4.fl-1{border-left-color:var(--f1)}h4.fl-2{border-left-color:var(--f2)}h4.fl-3{border-left-color:var(--f3)}h4.fl-4{border-left-color:var(--f4)}h4.fl-5{border-left-color:var(--f5)}h4.fl-6{border-left-color:var(--f6)}h4.fl-7{border-left-color:var(--f7)}h4.fl-8{border-left-color:var(--f8)}
 .fl-badge{display:inline-block;min-width:20px;height:20px;margin-right:10px;padding:0 6px;border:1.5px solid currentColor;border-radius:6px;font-size:12px;font-weight:700;line-height:17px;text-align:center;vertical-align:3px;letter-spacing:.5px;opacity:.9}
 p{margin:12px 0}
-ul,ol{padding-left:22px;margin:12px 0}
-li{margin:7px 0}
+ul,ol{padding-left:22px;margin:12px 0 16px}
+li{margin:8px 0;line-height:1.8}
 li>ul,li>ol{margin:6px 0 8px}
 li::marker{color:#8c93a8;font-weight:600}
 a{color:var(--accent);text-decoration:none;border-bottom:1px solid #d8dcfa}
@@ -127,18 +127,17 @@ details.raw-quote .raw-badge{font-size:11.5px;font-weight:700;padding:1px 7px;bo
 details.raw-quote .raw-hint{margin-left:auto;font-size:12px;color:#94a3b8;font-weight:400}
 details.raw-quote .raw-body{padding:12px 18px 16px;border-top:1px solid var(--line);font-size:13.5px;color:#475569}
 details.raw-quote .raw-body p{margin:8px 0}
-.def-cards{display:grid;gap:12px;margin:14px 0 20px;padding:0}
-.def-cards.def-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
-.def-cards.def-stack{grid-template-columns:1fr}
-.def-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:13px 16px;display:flex;flex-direction:column;gap:8px;transition:border-color .16s,box-shadow .16s}
-.def-card:hover{border-color:#c9d2fa;box-shadow:0 3px 12px rgba(30,41,99,.05)}
-.def-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0;padding-bottom:8px;border-bottom:1px dashed #eaedf5;font-weight:700;font-size:14px;color:#14171d}
+.def-cards{display:flex;flex-direction:column;margin:14px 0 18px;padding:0;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.def-card{padding:11px 16px;display:flex;flex-direction:column;gap:5px;border-bottom:1px solid var(--line);transition:background .14s}
+.def-card:last-child{border-bottom:0}
+.def-card:hover{background:#fafbff}
+.def-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;font-weight:700;font-size:14px;color:#14171d}
 .def-term{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap}
-.def-term>code:first-child{display:inline-flex;align-items:center;justify-content:center;min-width:26px;padding:1px 8px;border-radius:7px;background:var(--soft);color:var(--code);border:1px solid #d5dafc;font-size:12.5px;font-weight:700}
-.def-meta{font-size:12.5px;font-weight:600;color:#0f766e;background:#ecfbf7;border:1px solid #bfece0;padding:2px 9px;border-radius:999px;white-space:nowrap}
+.def-term>code:first-child{display:inline-flex;align-items:center;justify-content:center;min-width:24px;padding:1px 7px;border-radius:6px;background:var(--soft);color:var(--code);border:1px solid #d5dafc;font-size:12.5px;font-weight:700}
+.def-meta{font-size:12px;font-weight:600;color:#0f766e;background:#ecfbf7;border:1px solid #bfece0;padding:1px 8px;border-radius:999px;white-space:nowrap}
 .def-meta code{background:transparent;color:inherit;padding:0;font-size:1em;font-weight:700}
-.def-body{margin:0;font-size:13.8px;line-height:1.7;color:#3c4352}
-.def-body p{margin:6px 0}
+.def-body{margin:0;font-size:13.8px;line-height:1.72;color:#3c4352}
+.def-body p{margin:4px 0}
 .def-body p:first-child{margin-top:0}
 .def-body p:last-child{margin-bottom:0}
 details.docmeta{margin:24px 0;border:1px solid var(--line);border-radius:14px;background:#fff;overflow:hidden}
@@ -191,7 +190,7 @@ figcaption{color:#9aa0b5;font-size:12.5px;text-align:center;margin-top:8px}
 .foot{margin-top:70px;padding-top:18px;border-top:1px solid var(--line);color:#9aa0b5;font-size:12.5px;text-align:center}
 @media print{.sidebar,#side-toggle,#totop,.tw-hint{display:none}.main{margin-left:0}.wrap{max-width:100%;padding:0}.tw,pre{overflow:visible;box-shadow:none}body{background:#fff}h2,h4{break-after:avoid}tr,pre,.callout,.def-card,.flow-card,.doc-summary{break-inside:avoid}table.tbl-wide.sticky-active th.sticky-col,table.tbl-wide.sticky-active td.sticky-col{position:static!important;left:auto!important;box-shadow:none!important}details.docmeta{display:block}details.docmeta[open] summary{display:none}}
 @media (max-width:1020px){.sidebar{position:static;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--line);transform:none}#side-toggle{display:none}#toc{display:none}.main{margin-left:0;transition:none}.wrap{padding:34px 22px 60px}body.side-hidden .sidebar{transform:none}body.side-hidden .main{margin-left:0}}
-@media (max-width:740px){.def-cards.def-grid-2{grid-template-columns:1fr}.doc-summary{grid-template-columns:1fr;gap:3px}.doc-summary .ds-k{margin-top:6px}.doc-summary .ds-k:first-child{margin-top:0}}
+@media (max-width:740px){.doc-summary{grid-template-columns:1fr;gap:3px}.doc-summary .ds-k{margin-top:6px}.doc-summary .ds-k:first-child{margin-top:0}}
 
 .source-panel{padding:12px;border:1px solid var(--line);border-radius:14px;background:#fff}
 .content .source-panel.viewer-ready .source-viewport{max-height:none;overflow:visible;border:0}
@@ -233,7 +232,7 @@ body.image-preview-open{overflow:hidden}
 </nav>
 <button id="side-toggle" title="收起侧栏" aria-label="收起 / 展开侧栏">‹</button>
 <main class="main"><div class="wrap"><article class="content">
-<div class="hero-meta"><span class="chip hot">doc-to-html</span><span class="chip">生成于 2026-12-14 10:30</span><span class="chip">来源 sample.md</span><span class="chip">约 2,403 字</span></div>
+<div class="hero-meta"><span class="chip hot">doc-to-html</span><span class="chip">生成于 2026-12-14 17:20</span><span class="chip">来源 sample.md</span><span class="chip">约 2,403 字</span></div>
 <h1>示例：药品数据治理方案（演示文档）</h1>
 <blockquote>
 <p>文档版本：v3 ｜ 修订：2026-09-28（v2）、2026-09-29（v3） ｜ 仓库：<code>backend/mall/product-service</code>
@@ -336,7 +335,7 @@ mysql -h prod -u dba mall_product &lt; sql/20260920_check.sql
 </ol>
 <h2 id="sec-8" class="fl-5"><span class="fl-badge">05</span>核心规则与测试关注点</h2>
 <h4 class="fl-5">5.1 关键参数约定</h4>
-<dl class="def-cards def-grid-2"><div class="def-card"><dt class="def-head"><span class="def-term"><code>FORBIDDEN_SEX</code> 禁用性别</span><span class="def-meta">取值 <code>1 / 2 / 3</code></span></dt><dd class="def-body"><code>1</code> 男禁用、<code>2</code> 女禁用、<code>3</code> 男女均禁；不分端全局生效。</dd></div><div class="def-card"><dt class="def-head"><span class="def-term"><code>FORBIDDEN_AGE</code> 禁用年龄</span><span class="def-meta">按渠道隔离</span></dt><dd class="def-body">拆分为 <code>MALL</code>（商城端）与 <code>MEDICAL</code>（移动医疗端）两条独立记录，读侧按端路由。</dd></div></dl>
+<dl class="def-cards def-stack"><div class="def-card"><dt class="def-head"><span class="def-term"><code>FORBIDDEN_SEX</code> 禁用性别</span><span class="def-meta">取值 <code>1 / 2 / 3</code></span></dt><dd class="def-body"><code>1</code> 男禁用、<code>2</code> 女禁用、<code>3</code> 男女均禁；不分端全局生效。</dd></div><div class="def-card"><dt class="def-head"><span class="def-term"><code>FORBIDDEN_AGE</code> 禁用年龄</span><span class="def-meta">按渠道隔离</span></dt><dd class="def-body">拆分为 <code>MALL</code>（商城端）与 <code>MEDICAL</code>（移动医疗端）两条独立记录，读侧按端路由。</dd></div></dl>
 <div class="callout important"><div class="callout-title"><span class="callout-badge">约束</span><span>回归硬约束</span></div><div class="callout-body"><p>1. <strong>翻译正确性</strong>：扁平入参 ↔ 三张表双向一致；越界值（<code>0</code>/<code>4</code>）须被拒绝。
 2. <strong>整行回写回归</strong>：编辑疾病词后，关联药品在新表的行内容与 <code>last_modified_date</code> 均不得变化。
 3. <strong>异常边界</strong>：只填「大于」不填「小于」；年龄 <code>0</code>/<code>100</code>/非数字；未提交字段（<code>null</code>）不得被清空。</p></div></div>

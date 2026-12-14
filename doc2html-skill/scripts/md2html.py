@@ -6,7 +6,7 @@
   - 侧栏目录（h2/h3 有序分层编号与竖向导轨线，滚动高亮；h2 分组可折叠、整栏可收起）+ 回到顶部 + 打印样式
   - 分节楼层配色：各 h2 章节循环套用 8 色楼层色，标题带楼层号徽标，h3 同步层级编号，侧栏目录与 h4 联动标色
   - 表格自适应列宽：短值列/操作列/数值列自动防断行，超宽多列表支持长表头温和折行与左侧标识列智能冻结
-  - 规则与主线表达增强：支持 h4 小节标题、文首键值摘要卡、[!FLOW] 可跳转主线链路条、GFM 语义提示框（[!IMPORTANT]/[!WARNING]/[!EXAMPLE]/[!TIP]/[!NOTE]）、[!RAW] 折叠逐字稿与 def_list 参数定义卡片
+  - 规则与主线表达增强：支持 h4 小节标题、文首键值摘要卡、[!FLOW] 可跳转主线链路条、GFM 语义提示框（[!IMPORTANT]/[!WARNING]/[!EXAMPLE]/[!TIP]/[!NOTE]）、[!RAW] 折叠逐字稿与单列紧凑定义列表
   - SQL/JSON/JS/Python/Bash 轻量语法高亮
   - 本地图片默认 base64 内嵌（--link-images 可关闭），外链图片原样保留；大图支持独立预览、缩放与拖动
   - 文档头部的长元信息/修订记录 blockquote 自动折叠
@@ -427,7 +427,7 @@ def enhance_callouts(body: str) -> str:
 
 
 def enhance_def_lists(body: str) -> str:
-    """将 Markdown def_list 渲染为参数定义卡片组或规则卡片流。"""
+    """将 Markdown def_list 统一渲染为单列紧凑定义列表（不拆 2 列碎卡片）。"""
     def repl(m: re.Match) -> str:
         inner = m.group(1)
         items = DT_DD_RE.findall(inner)
@@ -441,17 +441,6 @@ def enhance_def_lists(body: str) -> str:
                 cards[-1][1].append(content.strip())
         if not cards:
             return m.group(0)
-
-        dd_texts = [_plain_text(" ".join(dds)) for _, dds in cards]
-        has_block_in_dd = any(
-            re.search(r"<(?:pre|table|blockquote|ul|ol)\b", " ".join(dds), re.I)
-            for _, dds in cards
-        )
-        avg_dd_width = (
-            sum(_display_width(t) for t in dd_texts) / len(dd_texts) if dd_texts else 0
-        )
-        use_grid = len(cards) >= 2 and not has_block_in_dd and avg_dd_width <= 260
-        dl_cls = "def-cards def-grid-2" if use_grid else "def-cards def-stack"
 
         rendered_cards: list[str] = []
         for term_html, dds in cards:
@@ -468,7 +457,7 @@ def enhance_def_lists(body: str) -> str:
                 dt_html = f'<dt class="def-head"><span class="def-term">{term_html}</span></dt>'
             dd_html = "".join(f'<dd class="def-body">{dd}</dd>' for dd in dds)
             rendered_cards.append(f'<div class="def-card">{dt_html}{dd_html}</div>')
-        return f'<dl class="{dl_cls}">' + "".join(rendered_cards) + "</dl>"
+        return '<dl class="def-cards def-stack">' + "".join(rendered_cards) + "</dl>"
 
     return DL_RE.sub(repl, body)
 
@@ -886,8 +875,8 @@ h4{font-size:14.8px;font-weight:700;color:#1f2430;margin:24px 0 10px;padding-lef
 h4.fl-1{border-left-color:var(--f1)}h4.fl-2{border-left-color:var(--f2)}h4.fl-3{border-left-color:var(--f3)}h4.fl-4{border-left-color:var(--f4)}h4.fl-5{border-left-color:var(--f5)}h4.fl-6{border-left-color:var(--f6)}h4.fl-7{border-left-color:var(--f7)}h4.fl-8{border-left-color:var(--f8)}
 .fl-badge{display:inline-block;min-width:20px;height:20px;margin-right:10px;padding:0 6px;border:1.5px solid currentColor;border-radius:6px;font-size:12px;font-weight:700;line-height:17px;text-align:center;vertical-align:3px;letter-spacing:.5px;opacity:.9}
 p{margin:12px 0}
-ul,ol{padding-left:22px;margin:12px 0}
-li{margin:7px 0}
+ul,ol{padding-left:22px;margin:12px 0 16px}
+li{margin:8px 0;line-height:1.8}
 li>ul,li>ol{margin:6px 0 8px}
 li::marker{color:#8c93a8;font-weight:600}
 a{color:var(--accent);text-decoration:none;border-bottom:1px solid #d8dcfa}
@@ -949,18 +938,17 @@ details.raw-quote .raw-badge{font-size:11.5px;font-weight:700;padding:1px 7px;bo
 details.raw-quote .raw-hint{margin-left:auto;font-size:12px;color:#94a3b8;font-weight:400}
 details.raw-quote .raw-body{padding:12px 18px 16px;border-top:1px solid var(--line);font-size:13.5px;color:#475569}
 details.raw-quote .raw-body p{margin:8px 0}
-.def-cards{display:grid;gap:12px;margin:14px 0 20px;padding:0}
-.def-cards.def-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
-.def-cards.def-stack{grid-template-columns:1fr}
-.def-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:13px 16px;display:flex;flex-direction:column;gap:8px;transition:border-color .16s,box-shadow .16s}
-.def-card:hover{border-color:#c9d2fa;box-shadow:0 3px 12px rgba(30,41,99,.05)}
-.def-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0;padding-bottom:8px;border-bottom:1px dashed #eaedf5;font-weight:700;font-size:14px;color:#14171d}
+.def-cards{display:flex;flex-direction:column;margin:14px 0 18px;padding:0;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.def-card{padding:11px 16px;display:flex;flex-direction:column;gap:5px;border-bottom:1px solid var(--line);transition:background .14s}
+.def-card:last-child{border-bottom:0}
+.def-card:hover{background:#fafbff}
+.def-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;font-weight:700;font-size:14px;color:#14171d}
 .def-term{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap}
-.def-term>code:first-child{display:inline-flex;align-items:center;justify-content:center;min-width:26px;padding:1px 8px;border-radius:7px;background:var(--soft);color:var(--code);border:1px solid #d5dafc;font-size:12.5px;font-weight:700}
-.def-meta{font-size:12.5px;font-weight:600;color:#0f766e;background:#ecfbf7;border:1px solid #bfece0;padding:2px 9px;border-radius:999px;white-space:nowrap}
+.def-term>code:first-child{display:inline-flex;align-items:center;justify-content:center;min-width:24px;padding:1px 7px;border-radius:6px;background:var(--soft);color:var(--code);border:1px solid #d5dafc;font-size:12.5px;font-weight:700}
+.def-meta{font-size:12px;font-weight:600;color:#0f766e;background:#ecfbf7;border:1px solid #bfece0;padding:1px 8px;border-radius:999px;white-space:nowrap}
 .def-meta code{background:transparent;color:inherit;padding:0;font-size:1em;font-weight:700}
-.def-body{margin:0;font-size:13.8px;line-height:1.7;color:#3c4352}
-.def-body p{margin:6px 0}
+.def-body{margin:0;font-size:13.8px;line-height:1.72;color:#3c4352}
+.def-body p{margin:4px 0}
 .def-body p:first-child{margin-top:0}
 .def-body p:last-child{margin-bottom:0}
 details.docmeta{margin:24px 0;border:1px solid var(--line);border-radius:14px;background:#fff;overflow:hidden}
@@ -1013,7 +1001,7 @@ figcaption{color:#9aa0b5;font-size:12.5px;text-align:center;margin-top:8px}
 .foot{margin-top:70px;padding-top:18px;border-top:1px solid var(--line);color:#9aa0b5;font-size:12.5px;text-align:center}
 @media print{.sidebar,#side-toggle,#totop,.tw-hint{display:none}.main{margin-left:0}.wrap{max-width:100%;padding:0}.tw,pre{overflow:visible;box-shadow:none}body{background:#fff}h2,h4{break-after:avoid}tr,pre,.callout,.def-card,.flow-card,.doc-summary{break-inside:avoid}table.tbl-wide.sticky-active th.sticky-col,table.tbl-wide.sticky-active td.sticky-col{position:static!important;left:auto!important;box-shadow:none!important}details.docmeta{display:block}details.docmeta[open] summary{display:none}}
 @media (max-width:1020px){.sidebar{position:static;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--line);transform:none}#side-toggle{display:none}#toc{display:none}.main{margin-left:0;transition:none}.wrap{padding:34px 22px 60px}body.side-hidden .sidebar{transform:none}body.side-hidden .main{margin-left:0}}
-@media (max-width:740px){.def-cards.def-grid-2{grid-template-columns:1fr}.doc-summary{grid-template-columns:1fr;gap:3px}.doc-summary .ds-k{margin-top:6px}.doc-summary .ds-k:first-child{margin-top:0}}
+@media (max-width:740px){.doc-summary{grid-template-columns:1fr;gap:3px}.doc-summary .ds-k{margin-top:6px}.doc-summary .ds-k:first-child{margin-top:0}}
 """
 
 CSS += """
