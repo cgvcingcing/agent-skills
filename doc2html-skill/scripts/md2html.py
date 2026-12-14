@@ -351,10 +351,13 @@ def _render_flow_callout(badge: str, title_html: str, content_html: str) -> str:
         steps = [s.strip() for s in FLOW_ARROW_RE.split(lane) if s.strip()]
         if not steps:
             continue
-        nodes = '<span class="flow-arrow" aria-hidden="true">→</span>'.join(
-            f'<span class="flow-node">{step}</span>' for step in steps
-        )
-        lanes_html.append(f'<div class="flow-lane">{nodes}</div>')
+        parts = [f'<span class="flow-node">{steps[0]}</span>']
+        for step in steps[1:]:
+            parts.append(
+                f'<span class="flow-step"><span class="flow-arrow" aria-hidden="true">→</span>'
+                f'<span class="flow-node">{step}</span></span>'
+            )
+        lanes_html.append(f'<div class="flow-lane">{"".join(parts)}</div>')
     return (
         f'<div class="flow-card">'
         f'<div class="flow-head"><span class="flow-badge">{badge}</span>'
@@ -852,8 +855,9 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.85 -apple-system
 .tgroup.closed>.tsub{display:none}
 .tgroup.closed .car{transform:rotate(-90deg)}
 #toc a:hover{background:#f1f2f9;color:var(--ink)}
-#toc a.active{background:var(--soft);color:var(--accent);font-weight:600}
-#toc a.active .tnum{opacity:1;color:var(--accent)}
+#toc a.active{background:var(--soft);font-weight:600}
+#toc a.l3.active{color:var(--ink)}
+#toc a.active .tnum{opacity:1}
 .side-foot{padding:10px 12px;border-top:1px solid var(--line);display:flex;gap:8px}
 .side-foot button{flex:1;border:1px solid var(--line);background:#fff;color:#5a6070;font-size:12px;line-height:1;padding:7px 0 8px;border-radius:8px;cursor:pointer;transition:color .15s,border-color .15s,background .15s}
 .side-foot button:hover{color:var(--accent);border-color:#c9cffb;background:#f6f7ff}
@@ -901,8 +905,9 @@ blockquote blockquote{background:transparent;border-left-color:#dfe2fa;margin:10
 .flow-head{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;color:#1f2430;margin:0 0 10px}
 .flow-badge{display:inline-flex;align-items:center;justify-content:center;padding:1px 7px;border-radius:6px;font-size:11.5px;font-weight:700;line-height:1.5;background:var(--soft);color:var(--accent)}
 .flow-lanes{display:flex;flex-direction:column;gap:8px}
-.flow-lane{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
-.flow-node{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:9px;border:1px solid var(--line);background:#f9fafd;color:#2b3147;font-size:13px;line-height:1.45;font-weight:500}
+.flow-lane{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.flow-step{display:inline-flex;align-items:center;gap:6px}
+.flow-node{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:9px;border:1px solid var(--line);background:#f9fafd;color:#2b3147;font-size:12.6px;line-height:1.45;font-weight:500}
 a.flow-node.flow-link{text-decoration:none;border-bottom:1px solid var(--line);transition:transform .14s,box-shadow .14s,border-color .14s,background .14s}
 a.flow-node.flow-link:hover{transform:translateY(-1px);box-shadow:0 3px 10px rgba(30,35,90,.08);background:#fff}
 .flow-node .fn-num{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;padding:1px 5px;border-radius:5px;border:1px solid currentColor;line-height:1.35}
