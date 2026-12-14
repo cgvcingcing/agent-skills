@@ -3,10 +3,10 @@
 """doc-to-html 核心转换器：Markdown → 美观、可离线双击打开的单文件 HTML。
 
 特性：
-  - 侧栏目录（h2/h3，滚动高亮；h2 分组可折叠、整栏可收起）+ 回到顶部 + 打印样式
-  - 分节楼层配色：各 h2 章节循环套用 8 色楼层色，标题带楼层号徽标，侧栏目录与 h4 联动标色
+  - 侧栏目录（h2/h3 有序分层编号与竖向导轨线，滚动高亮；h2 分组可折叠、整栏可收起）+ 回到顶部 + 打印样式
+  - 分节楼层配色：各 h2 章节循环套用 8 色楼层色，标题带楼层号徽标，h3 同步层级编号，侧栏目录与 h4 联动标色
   - 表格自适应列宽：短值列/操作列/数值列自动防断行，超宽多列表支持长表头温和折行与左侧标识列智能冻结
-  - 规则表达增强：支持 h4 小节标题、GFM 语义提示框（[!IMPORTANT]/[!WARNING]/[!EXAMPLE]/[!TIP]/[!NOTE]）、[!RAW] 折叠逐字稿与 def_list 参数定义卡片
+  - 规则与主线表达增强：支持 h4 小节标题、文首键值摘要卡、[!FLOW] 可跳转主线链路条、GFM 语义提示框（[!IMPORTANT]/[!WARNING]/[!EXAMPLE]/[!TIP]/[!NOTE]）、[!RAW] 折叠逐字稿与 def_list 参数定义卡片
   - SQL/JSON/JS/Python/Bash 轻量语法高亮
   - 本地图片默认 base64 内嵌（--link-images 可关闭），外链图片原样保留；大图支持独立预览、缩放与拖动
   - 文档头部的长元信息/修订记录 blockquote 自动折叠
@@ -65,16 +65,34 @@ CALLOUT_META = {
     "TIP": ("tip", "提示", "实践提示"),
     "NOTE": ("note", "说明", "补充说明"),
     "RAW": ("raw", "原文", "原图逐字转写原文"),
+    "FLOW": ("flow", "主线", "方案主链路"),
 }
 CALLOUT_START_RE = re.compile(
-    r"^\s*<p>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|EXAMPLE|RAW)\]",
+    r"^\s*<p>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|EXAMPLE|RAW|FLOW)\]",
     re.I,
 )
 CALLOUT_FIRST_P_RE = re.compile(r"^\s*<p>([\s\S]*?)</p>([\s\S]*)$", re.I)
 CALLOUT_HEADER_RE = re.compile(
-    r"^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|EXAMPLE|RAW)\](?:[ \t]+([^\n]*))?$",
+    r"^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|EXAMPLE|RAW|FLOW)\](?:[ \t]+([^\n]*))?$",
     re.I,
 )
+MD_CALLOUT_OPEN_RE = re.compile(
+    r"^\s*>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|EXAMPLE|RAW|FLOW)\b",
+    re.I,
+)
+H2_PREFIX_RE = re.compile(
+    r"^\s*(?:第\s*[0-9一二三四五六七八九十百]+\s*[章节部分]|"
+    r"[一二三四五六七八九十]+[、.．]|"
+    r"\d{1,2}\s*[、.．)]|"
+    r"0\d\s+)[\s\u3000]*"
+)
+H3_PREFIX_RE = re.compile(
+    r"^\s*(\d+(?:\.\d+)+|\d{1,2}\s*[、.．)]|[一二三四五六七八九十]+[、.．])[\s\u3000]*"
+)
+FLOW_ARROW_RE = re.compile(r"\s*(?:--&gt;|-&gt;|→|➜|➔)\s*")
+FLOW_NODE_RE = re.compile(r'<span class="flow-node">([\s\S]*?)</span>')
+FLOW_FLOOR_PREFIX_RE = re.compile(r"^\s*(\d{2})\s+([\s\S]+)$")
+DOC_SUMMARY_ROW_RE = re.compile(r"^\s*<strong>([^<]{1,28})</strong>\s*[：:]\s*([\s\S]+)$")
 FLOOR_COLORS = 8  # 楼层配色循环周期，与 CSS 中 --f1..--f8 一一对应
 
 
@@ -107,9 +125,54 @@ def ensure_deps() -> list[str]:
     return exts
 
 
+def split_adjacent_callouts(text: str) -> str:
+    """在空行分隔的相邻引用块与 > [!KIND] 提示框之间插入分隔注释，避免被 Markdown 合并。"""
+    lines = text.splitlines()
+    out: list[str] = []
+    in_fence: str | None = None
+    saw_quote = False
+    saw_blank_after_quote = False
+    for line in lines:
+        stripped = line.lstrip()
+        fence_m = re.match(r"^(`{3,}|~{3,})", stripped)
+        if fence_m:
+            marker = fence_m.group(1)[0]
+            if in_fence is None:
+                in_fence = marker
+            elif in_fence == marker and stripped.strip() == fence_m.group(1):
+                in_fence = None
+            saw_quote = False
+            saw_blank_after_quote = False
+            out.append(line)
+            continue
+        if in_fence is not None:
+            out.append(line)
+            continue
+        if stripped == "":
+            if saw_quote:
+                saw_blank_after_quote = True
+            out.append(line)
+            continue
+        if saw_blank_after_quote and MD_CALLOUT_OPEN_RE.match(line):
+            out.append("<!-- split-callout -->")
+            out.append("")
+            saw_blank_after_quote = False
+            saw_quote = True
+            out.append(line)
+            continue
+        if stripped.startswith(">"):
+            saw_quote = True
+            saw_blank_after_quote = False
+        else:
+            saw_quote = False
+            saw_blank_after_quote = False
+        out.append(line)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
 def md_to_body(text: str, exts: list[str]) -> str:
     import markdown
-    return markdown.Markdown(extensions=exts).convert(text)
+    return markdown.Markdown(extensions=exts).convert(split_adjacent_callouts(text))
 
 
 # ---------------------------------------------------------------- 后处理
@@ -217,8 +280,92 @@ def fold_docmeta(body: str) -> str:
     ) + body[j:]
 
 
+def enhance_doc_summary(body: str) -> str:
+    """将文首首个短键值元信息 blockquote（位于首个 h2 之前、2~8 行 <strong>键</strong>：值）渲染为摘要卡片。"""
+    h2_pos = body.find("<h2")
+    search_end = h2_pos if h2_pos >= 0 else len(body)
+    prefix = body[:search_end]
+    i = prefix.find("<blockquote>")
+    if i < 0:
+        return body
+    # 跳过已被 fold_docmeta 折叠的块
+    if '<details class="docmeta">' in prefix[:i]:
+        return body
+    j = prefix.find("</blockquote>", i)
+    if j < 0:
+        return body
+    inner = prefix[i + len("<blockquote>"):j].strip()
+    if CALLOUT_START_RE.match(inner):
+        return body
+    if re.search(r"<(?:ul|ol|table|pre|blockquote)\b", inner, re.I):
+        return body
+    p_blocks = re.findall(r"<p>([\s\S]*?)</p>", inner, re.I)
+    if not p_blocks:
+        return body
+    raw_lines: list[str] = []
+    for pb in p_blocks:
+        for seg in re.split(r"<br\s*/?>\s*|\r?\n", pb):
+            seg = seg.strip()
+            if seg:
+                raw_lines.append(seg)
+    if not (2 <= len(raw_lines) <= 8):
+        return body
+    rows: list[tuple[str, str]] = []
+    for seg in raw_lines:
+        rm = DOC_SUMMARY_ROW_RE.match(seg)
+        if not rm:
+            return body
+        rows.append((rm.group(1).strip(), rm.group(2).strip()))
+    rows_html = "".join(
+        f'<div class="ds-row"><span class="ds-k">{k}</span><span class="ds-v">{v}</span></div>'
+        for k, v in rows
+    )
+    end_idx = j + len("</blockquote>")
+    return body[:i] + f'<div class="doc-summary">{rows_html}</div>' + body[end_idx:]
+
+
+def _render_flow_callout(badge: str, title_html: str, content_html: str) -> str:
+    """将 [!FLOW] 内容渲染为横向带箭头连接的紧凑主线链路条。"""
+    lanes_raw: list[str] = []
+    li_items = re.findall(r"<li>([\s\S]*?)</li>", content_html, re.I)
+    if li_items:
+        for item in li_items:
+            cleaned = re.sub(r"^\s*<p>([\s\S]*?)</p>\s*$", r"\1", item.strip(), flags=re.I)
+            if cleaned:
+                lanes_raw.append(cleaned)
+    else:
+        for pb in re.findall(r"<p>([\s\S]*?)</p>", content_html, re.I):
+            for seg in re.split(r"<br\s*/?>\s*|\r?\n", pb):
+                seg = re.sub(r"^\s*[-*•]\s+", "", seg.strip())
+                if seg:
+                    lanes_raw.append(seg)
+    if not lanes_raw:
+        return (
+            f'<div class="callout note">'
+            f'<div class="callout-title"><span class="callout-badge">{badge}</span>'
+            f'<span>{title_html}</span></div>'
+            f'<div class="callout-body">{content_html}</div></div>'
+        )
+    lanes_html: list[str] = []
+    for lane in lanes_raw:
+        steps = [s.strip() for s in FLOW_ARROW_RE.split(lane) if s.strip()]
+        if not steps:
+            continue
+        nodes = '<span class="flow-arrow" aria-hidden="true">→</span>'.join(
+            f'<span class="flow-node">{step}</span>' for step in steps
+        )
+        lanes_html.append(f'<div class="flow-lane">{nodes}</div>')
+    return (
+        f'<div class="flow-card">'
+        f'<div class="flow-head"><span class="flow-badge">{badge}</span>'
+        f'<span>{title_html}</span></div>'
+        f'<div class="flow-lanes">{"".join(lanes_html)}</div>'
+        f'</div>'
+    )
+
+
 def enhance_callouts(body: str) -> str:
-    """识别标准 GFM 提示框标记（[!IMPORTANT]/[!WARNING]/[!EXAMPLE]/[!TIP]/[!NOTE]）与 [!RAW] 折叠原稿。"""
+    """识别标准 GFM 提示框标记（[!IMPORTANT]/[!WARNING]/[!EXAMPLE]/[!TIP]/[!NOTE]/[!FLOW]）与 [!RAW] 折叠原稿。"""
     def transform(block: str) -> str:
         open_end = block.find(">")
         close_start = block.rfind("</blockquote>")
@@ -263,6 +410,8 @@ def enhance_callouts(body: str) -> str:
                 f'<div class="raw-body">{content_html}</div>'
                 f'</details>'
             )
+        if cls == "flow":
+            return _render_flow_callout(badge, title_html, content_html)
         return (
             f'<div class="callout {cls}">'
             f'<div class="callout-title"><span class="callout-badge">{badge}</span>'
@@ -480,42 +629,103 @@ def mark_mermaid(body: str) -> str:
     )
 
 
+def _strip_heading_prefix(inner: str, pattern: re.Pattern) -> tuple[str, str]:
+    """若标题首段纯文本已有显式序号，返回 (剥离后的 inner, 提取的序号)；避免双重编号。"""
+    m = pattern.match(inner)
+    if not m:
+        return inner, ""
+    rest = inner[m.end():].strip()
+    if not rest:
+        return inner, ""
+    num = m.group(1).strip() if m.lastindex else m.group(0).strip()
+    return rest, num
+
+
 def assign_heading_ids(body: str) -> tuple[str, list[tuple[int, str, str, int]]]:
-    """给 h2/h3 分配 sec-N 锚点与楼层配色类，并让 h4 继承所属楼层配色。
+    """给 h2/h3 分配 sec-N 锚点、有序层级编号与楼层配色类，并让 h4 继承所属楼层配色。
 
     floor 是该标题所属 h2 楼层的序号（从 1 起）；h2 自身即开启新楼层。
-    配色类 fl-N 按 FLOOR_COLORS 循环，楼层号徽标用真实序号；h4 不收录进目录。
+    配色类 fl-N 按 FLOOR_COLORS 循环，h2 带 01/02 楼层徽标，h3 同步 1.1/1.2 编号（智能去重）；h4 不收录进目录。
     """
     entries: list[tuple[int, str, str, int]] = []
     counter = {"n": 0}
     floor = {"n": 0}
+    sub = {"n": 0}
 
     def repl(m: re.Match) -> str:
         level = int(m.group(1))
         inner = m.group(2)
         if level == 2:
             floor["n"] += 1
+            sub["n"] = 0
         seq = floor["n"] or 1
         f = (seq - 1) % FLOOR_COLORS + 1
         if level == 4:
             return f'<h4 class="fl-{f}">{inner}</h4>'
-        label = html.unescape(re.sub(r"<[^>]+>", "", inner)).strip()
         sid = f"sec-{counter['n']}"
         counter["n"] += 1
+        if level == 2:
+            clean_inner, _ = _strip_heading_prefix(inner, H2_PREFIX_RE)
+            label = html.unescape(re.sub(r"<[^>]+>", "", clean_inner)).strip()
+            entries.append((level, sid, label, f))
+            badge = f'<span class="fl-badge">{seq:02d}</span>'
+            return f'<h2 id="{sid}" class="fl-{f}">{badge}{clean_inner}</h2>'
+        sub["n"] += 1
+        clean_inner, existing_num = _strip_heading_prefix(inner, H3_PREFIX_RE)
+        sub_num = existing_num if "." in existing_num else f"{seq}.{sub['n']}"
+        label = html.unescape(re.sub(r"<[^>]+>", "", clean_inner)).strip()
         entries.append((level, sid, label, f))
-        badge = f'<span class="fl-badge">{seq:02d}</span>' if level == 2 else ""
-        return f'<h{level} id="{sid}" class="fl-{f}">{badge}{inner}</h{level}>'
+        return f'<h3 id="{sid}" class="fl-{f} has-num"><span class="sub-num">{html.escape(sub_num)}</span>{clean_inner}</h3>'
 
     return HEADING_RE.sub(repl, body), entries
 
 
-def _toc_link(cls: str, sid: str, label: str) -> str:
-    shown = label if len(label) <= 28 else label[:28] + "…"
-    return f'<a class="{cls}" href="#{sid}" data-target="{sid}"><span class="lbl">{html.escape(shown)}</span></a>'
+def link_flow_nodes(body: str, entries: list[tuple[int, str, str, int]]) -> str:
+    """将 [!FLOW] 中以 01/02... 开头的节点自动升级为带楼层色的章节跳转链接。"""
+    if 'class="flow-card"' not in body:
+        return body
+    floor_map: dict[int, tuple[str, int]] = {}
+    seq = 0
+    for lvl, sid, _lbl, fl in entries:
+        if lvl == 2:
+            seq += 1
+            floor_map[seq] = (sid, fl)
+    if not floor_map:
+        return body
+
+    def repl(m: re.Match) -> str:
+        inner = m.group(1).strip()
+        if "<a " in inner.lower():
+            return m.group(0)
+        fm = FLOW_FLOOR_PREFIX_RE.match(inner)
+        if not fm:
+            return m.group(0)
+        num_str, rest = fm.group(1), fm.group(2).strip()
+        target = floor_map.get(int(num_str))
+        if not target:
+            return m.group(0)
+        sid, fl = target
+        return (
+            f'<a class="flow-node flow-link fl-{fl}" href="#{sid}">'
+            f'<span class="fn-num">{num_str}</span>'
+            f'<span class="fn-txt">{rest}</span></a>'
+        )
+
+    return FLOW_NODE_RE.sub(repl, body)
+
+
+def _toc_link(cls: str, sid: str, label: str, num: str = "") -> str:
+    shown = label if len(label) <= 26 else label[:26] + "…"
+    title_attr = f' title="{html.escape(label, quote=True)}"' if len(label) > 26 else ""
+    num_html = f'<span class="tnum">{html.escape(num)}</span>' if num else ""
+    return (
+        f'<a class="{cls}" href="#{sid}" data-target="{sid}"{title_attr}>'
+        f'{num_html}<span class="lbl">{html.escape(shown)}</span></a>'
+    )
 
 
 def build_toc(entries: list[tuple[int, str, str, int]]) -> tuple[str, str]:
-    """生成侧栏目录与底部工具条。h2 为可折叠分组（含折叠箭头），h3 收进组内。
+    """生成带层级编号（01 / 1.1）的侧栏目录与底部工具条。h2 为可折叠分组，h3 收进组内。
 
     返回 (toc_html, sidefoot_html)；没有任何 h3 分组时工具条为空串。
     """
@@ -530,21 +740,31 @@ def build_toc(entries: list[tuple[int, str, str, int]]) -> tuple[str, str]:
 
     parts = ['<nav id="toc" aria-label="目录">']
     has_subs = False
+    floor_idx = 0
     for head, subs in groups:
         if head is None:
-            for _, sid, label, _f in subs:
-                parts.append(_toc_link("l3", sid, label))
+            for idx, (_, sid, label, _f) in enumerate(subs, 1):
+                parts.append(_toc_link("l3", sid, label, f"0.{idx}"))
             continue
+        floor_idx += 1
         _, sid, label, f = head
+        clean_lbl, _ = _strip_heading_prefix(label, H2_PREFIX_RE)
+        shown = clean_lbl if len(clean_lbl) <= 24 else clean_lbl[:24] + "…"
+        title_attr = f' title="{html.escape(clean_lbl, quote=True)}"' if len(clean_lbl) > 24 else ""
         car = '<span class="car" title="折叠 / 展开">▾</span>' if subs else ""
         parts.append('<div class="tgroup">')
-        parts.append(f'<a class="l2 fl-{f}" href="#{sid}" data-target="{sid}">'
-                     f'<span class="lbl">{html.escape(label if len(label) <= 28 else label[:28] + "…")}</span>{car}</a>')
+        parts.append(
+            f'<a class="l2 fl-{f}" href="#{sid}" data-target="{sid}"{title_attr}>'
+            f'<span class="tnum">{floor_idx:02d}</span>'
+            f'<span class="lbl">{html.escape(shown)}</span>{car}</a>'
+        )
         if subs:
             has_subs = True
             parts.append('<div class="tsub">')
-            for _, s3, l3, f3 in subs:
-                parts.append(_toc_link(f"l3 fl-{f3}", s3, l3))
+            for sub_idx, (_, s3, l3, f3) in enumerate(subs, 1):
+                clean_l3, existing_num = _strip_heading_prefix(l3, H3_PREFIX_RE)
+                sub_num = existing_num if "." in existing_num else f"{floor_idx}.{sub_idx}"
+                parts.append(_toc_link(f"l3 fl-{f3}", s3, clean_l3, sub_num))
             parts.append("</div>")
         parts.append("</div>")
     parts.append("</nav>")
@@ -615,21 +835,25 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.85 -apple-system
 .logo{flex:0 0 auto;width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px}
 .side-head b{font-size:14.5px;line-height:1.4;display:block}
 .side-head small{color:var(--muted);font-size:12px;display:block;margin-top:2px}
-#toc{flex:1;overflow:auto;padding:14px 12px 24px}
-#toc a{display:block;text-decoration:none;border:0;color:#4b5058;font-size:13px;padding:5px 12px;border-radius:8px;line-height:1.5;margin:1px 0}
-#toc a.l2{display:flex;align-items:center}
+#toc{flex:1;overflow:auto;padding:12px 10px 24px}
+.tgroup{margin:3px 0}
+#toc a{display:block;text-decoration:none;border:0;color:#4b5058;font-size:13px;padding:5px 10px;border-radius:8px;line-height:1.5;margin:1px 0;transition:background .15s,color .15s}
+#toc a.l2{display:flex;align-items:center;gap:7px;font-weight:600}
+#toc a.l2 .tnum{flex:0 0 auto;min-width:22px;height:18px;padding:0 4px;border-radius:5px;border:1px solid currentColor;font-size:11px;font-weight:700;line-height:16px;text-align:center;font-variant-numeric:tabular-nums;background:rgba(255,255,255,.78);opacity:.9}
 #toc a.l2 .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#toc a.l3{display:flex;align-items:center;padding-left:15px}
+.tsub{margin:2px 0 6px 20px;padding-left:9px;border-left:1.5px solid var(--line)}
+#toc a.l3{display:flex;align-items:center;gap:6px;padding:4px 8px;font-size:12.6px}
+#toc a.l3 .tnum{flex:0 0 auto;min-width:22px;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;opacity:.78}
 #toc a.l3 .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#toc a.l3::before{content:'';flex:0 0 auto;width:5px;height:5px;border-radius:50%;background:var(--accent);margin-right:7px}
 #toc a.l2.fl-1{color:var(--f1)}#toc a.l2.fl-2{color:var(--f2)}#toc a.l2.fl-3{color:var(--f3)}#toc a.l2.fl-4{color:var(--f4)}#toc a.l2.fl-5{color:var(--f5)}#toc a.l2.fl-6{color:var(--f6)}#toc a.l2.fl-7{color:var(--f7)}#toc a.l2.fl-8{color:var(--f8)}
-#toc a.l3.fl-1::before{background:var(--f1)}#toc a.l3.fl-2::before{background:var(--f2)}#toc a.l3.fl-3::before{background:var(--f3)}#toc a.l3.fl-4::before{background:var(--f4)}#toc a.l3.fl-5::before{background:var(--f5)}#toc a.l3.fl-6::before{background:var(--f6)}#toc a.l3.fl-7::before{background:var(--f7)}#toc a.l3.fl-8::before{background:var(--f8)}
-.tgroup .car{flex:0 0 auto;width:20px;height:20px;margin:0 -7px 0 7px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:9px;color:#9aa0b5;cursor:pointer;transition:transform .18s,background .18s;user-select:none}
+#toc a.l3.fl-1 .tnum{color:var(--f1)}#toc a.l3.fl-2 .tnum{color:var(--f2)}#toc a.l3.fl-3 .tnum{color:var(--f3)}#toc a.l3.fl-4 .tnum{color:var(--f4)}#toc a.l3.fl-5 .tnum{color:var(--f5)}#toc a.l3.fl-6 .tnum{color:var(--f6)}#toc a.l3.fl-7 .tnum{color:var(--f7)}#toc a.l3.fl-8 .tnum{color:var(--f8)}
+.tgroup .car{flex:0 0 auto;width:20px;height:20px;margin:0 -5px 0 4px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:11px;color:#737b8e;cursor:pointer;transition:transform .18s,background .18s,color .15s;user-select:none}
 .tgroup .car:hover{background:#e8eaf4;color:var(--ink)}
 .tgroup.closed>.tsub{display:none}
 .tgroup.closed .car{transform:rotate(-90deg)}
 #toc a:hover{background:#f1f2f9;color:var(--ink)}
 #toc a.active{background:var(--soft);color:var(--accent);font-weight:600}
+#toc a.active .tnum{opacity:1;color:var(--accent)}
 .side-foot{padding:10px 12px;border-top:1px solid var(--line);display:flex;gap:8px}
 .side-foot button{flex:1;border:1px solid var(--line);background:#fff;color:#5a6070;font-size:12px;line-height:1;padding:7px 0 8px;border-radius:8px;cursor:pointer;transition:color .15s,border-color .15s,background .15s}
 .side-foot button:hover{color:var(--accent);border-color:#c9cffb;background:#f6f7ff}
@@ -649,6 +873,9 @@ h2{font-size:21.5px;margin:58px 0 18px;padding-bottom:12px;border-bottom:1px sol
 h2::before{content:'';position:absolute;left:0;bottom:-2px;width:30px;height:3px;border-radius:2px;background:currentColor}
 h3{font-size:17.5px;margin:38px 0 14px;scroll-margin-top:24px;display:flex;align-items:baseline;gap:9px}
 h3::before{content:'';flex:0 0 auto;width:7px;height:7px;border-radius:2px;background:currentColor;transform:rotate(45deg) translateY(-1px)}
+h3.has-num::before{display:none}
+h3 .sub-num{flex:0 0 auto;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;padding:1px 7px;border-radius:6px;background:rgba(79,70,229,.08);color:currentColor;line-height:1.45}
+h3.fl-2 .sub-num{background:rgba(15,118,110,.09)}h3.fl-3 .sub-num{background:rgba(194,65,12,.09)}h3.fl-4 .sub-num{background:rgba(190,24,93,.09)}h3.fl-5 .sub-num{background:rgba(3,105,161,.09)}h3.fl-6 .sub-num{background:rgba(124,58,237,.09)}h3.fl-7 .sub-num{background:rgba(77,124,15,.09)}h3.fl-8 .sub-num{background:rgba(180,83,9,.09)}
 h2.fl-1{color:var(--f1)}h2.fl-2{color:var(--f2)}h2.fl-3{color:var(--f3)}h2.fl-4{color:var(--f4)}h2.fl-5{color:var(--f5)}h2.fl-6{color:var(--f6)}h2.fl-7{color:var(--f7)}h2.fl-8{color:var(--f8)}
 h3.fl-1{color:var(--f1)}h3.fl-2{color:var(--f2)}h3.fl-3{color:var(--f3)}h3.fl-4{color:var(--f4)}h3.fl-5{color:var(--f5)}h3.fl-6{color:var(--f6)}h3.fl-7{color:var(--f7)}h3.fl-8{color:var(--f8)}
 h4{font-size:14.8px;font-weight:700;color:#1f2430;margin:24px 0 10px;padding-left:10px;border-left:3px solid var(--accent);line-height:1.45;letter-spacing:.1px}
@@ -666,6 +893,29 @@ hr{border:0;border-top:1px solid var(--line);margin:44px 0}
 blockquote{margin:18px 0;padding:12px 20px;background:#f8f9ff;border-left:3px solid #bcc3f8;border-radius:0 10px 10px 0;color:#3a3f4a;font-size:14px}
 blockquote p{margin:9px 0}
 blockquote blockquote{background:transparent;border-left-color:#dfe2fa;margin:10px 0}
+.doc-summary{margin:18px 0;padding:14px 18px;background:#fff;border:1px solid var(--line);border-left:3.5px solid var(--accent);border-radius:12px;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 16px;font-size:13.8px;line-height:1.7;box-shadow:0 2px 10px rgba(30,35,90,.03)}
+.doc-summary .ds-row{display:contents}
+.doc-summary .ds-k{font-weight:700;color:#1c212c;white-space:nowrap}
+.doc-summary .ds-v{color:#3c4352;min-width:0}
+.flow-card{margin:18px 0 22px;padding:14px 18px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 10px rgba(30,35,90,.03)}
+.flow-head{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;color:#1f2430;margin:0 0 10px}
+.flow-badge{display:inline-flex;align-items:center;justify-content:center;padding:1px 7px;border-radius:6px;font-size:11.5px;font-weight:700;line-height:1.5;background:var(--soft);color:var(--accent)}
+.flow-lanes{display:flex;flex-direction:column;gap:8px}
+.flow-lane{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.flow-node{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:9px;border:1px solid var(--line);background:#f9fafd;color:#2b3147;font-size:13px;line-height:1.45;font-weight:500}
+a.flow-node.flow-link{text-decoration:none;border-bottom:1px solid var(--line);transition:transform .14s,box-shadow .14s,border-color .14s,background .14s}
+a.flow-node.flow-link:hover{transform:translateY(-1px);box-shadow:0 3px 10px rgba(30,35,90,.08);background:#fff}
+.flow-node .fn-num{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;padding:1px 5px;border-radius:5px;border:1px solid currentColor;line-height:1.35}
+.flow-node .fn-txt{color:#21252d;font-weight:600}
+.flow-node.fl-1{color:var(--f1);border-color:#d8dcfa;background:#f7f8ff}
+.flow-node.fl-2{color:var(--f2);border-color:#bfe8e2;background:#f4fbfa}
+.flow-node.fl-3{color:var(--f3);border-color:#fed7aa;background:#fff8f3}
+.flow-node.fl-4{color:var(--f4);border-color:#fbcfe8;background:#fff5f9}
+.flow-node.fl-5{color:var(--f5);border-color:#bae6fd;background:#f3faff}
+.flow-node.fl-6{color:var(--f6);border-color:#ddd6fe;background:#f8f5ff}
+.flow-node.fl-7{color:var(--f7);border-color:#d9f99d;background:#f7fee7}
+.flow-node.fl-8{color:var(--f8);border-color:#fde68a;background:#fffbeb}
+.flow-arrow{color:#9aa1b2;font-weight:700;font-size:13px;user-select:none}
 .callout{margin:18px 0;padding:13px 18px;border-radius:11px;border:1px solid var(--line);border-left-width:4px;background:#fff;font-size:14px;line-height:1.75}
 .callout-title{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;margin:0 0 7px}
 .callout-badge{display:inline-flex;align-items:center;justify-content:center;padding:1px 7px;border-radius:6px;font-size:11.5px;font-weight:700;line-height:1.5;flex:0 0 auto}
@@ -756,9 +1006,9 @@ figcaption{color:#9aa0b5;font-size:12.5px;text-align:center;margin-top:8px}
 #totop{position:fixed;right:26px;bottom:26px;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--accent);font-size:18px;cursor:pointer;box-shadow:0 4px 14px rgba(30,35,90,.12);opacity:0;pointer-events:none;transition:.25s;z-index:20}
 #totop.show{opacity:1;pointer-events:auto}
 .foot{margin-top:70px;padding-top:18px;border-top:1px solid var(--line);color:#9aa0b5;font-size:12.5px;text-align:center}
-@media print{.sidebar,#side-toggle,#totop,.tw-hint{display:none}.main{margin-left:0}.wrap{max-width:100%;padding:0}.tw,pre{overflow:visible;box-shadow:none}body{background:#fff}h2,h4{break-after:avoid}tr,pre,.callout,.def-card{break-inside:avoid}table.tbl-wide.sticky-active th.sticky-col,table.tbl-wide.sticky-active td.sticky-col{position:static!important;left:auto!important;box-shadow:none!important}details.docmeta{display:block}details.docmeta[open] summary{display:none}}
+@media print{.sidebar,#side-toggle,#totop,.tw-hint{display:none}.main{margin-left:0}.wrap{max-width:100%;padding:0}.tw,pre{overflow:visible;box-shadow:none}body{background:#fff}h2,h4{break-after:avoid}tr,pre,.callout,.def-card,.flow-card,.doc-summary{break-inside:avoid}table.tbl-wide.sticky-active th.sticky-col,table.tbl-wide.sticky-active td.sticky-col{position:static!important;left:auto!important;box-shadow:none!important}details.docmeta{display:block}details.docmeta[open] summary{display:none}}
 @media (max-width:1020px){.sidebar{position:static;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--line);transform:none}#side-toggle{display:none}#toc{display:none}.main{margin-left:0;transition:none}.wrap{padding:34px 22px 60px}body.side-hidden .sidebar{transform:none}body.side-hidden .main{margin-left:0}}
-@media (max-width:740px){.def-cards.def-grid-2{grid-template-columns:1fr}}
+@media (max-width:740px){.def-cards.def-grid-2{grid-template-columns:1fr}.doc-summary{grid-template-columns:1fr;gap:3px}.doc-summary .ds-k{margin-top:6px}.doc-summary .ds-k:first-child{margin-top:0}}
 """
 
 CSS += """
@@ -1121,11 +1371,13 @@ def convert(inputs: list[str], args) -> pathlib.Path:
 
     body = md_to_body(raw, exts)
     body = fold_docmeta(body)
+    body = enhance_doc_summary(body)
     body = enhance_callouts(body)
     body = enhance_def_lists(body)
     body = enhance_tables(body)
     body = mark_mermaid(body)
     body, toc_entries = assign_heading_ids(body)
+    body = link_flow_nodes(body, toc_entries)
 
     assets_base = pathlib.Path(args.assets_base).expanduser() if args.assets_base else pathlib.Path(inputs[0]).expanduser().resolve().parent
     body = embed_images(body, assets_base, embed=not args.link_images)

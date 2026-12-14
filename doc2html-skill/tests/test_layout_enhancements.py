@@ -7,11 +7,15 @@ import unittest
 
 from scripts.md2html import (
     assign_heading_ids,
+    build_toc,
     convert,
     enhance_callouts,
     enhance_def_lists,
+    enhance_doc_summary,
     enhance_tables,
     fold_docmeta,
+    link_flow_nodes,
+    split_adjacent_callouts,
 )
 
 try:
@@ -192,6 +196,86 @@ class RuleComponentsAndAccentTests(unittest.TestCase):
         self.assertIn('<dl class="def-cards def-grid-2">', page)
         self.assertIn('<div class="callout important">', page)
         self.assertIn('<h4 class="fl-1">1. 参数定义</h4>', page)
+
+    def test_toc_ordered_numbering_and_prefix_deduplication(self):
+        body = (
+            "<h2>1. 需求简述</h2>"
+            "<h3>功能概述</h3>"
+            "<h2>方案设计</h2>"
+            "<h3>2.1 数据库变更</h3>"
+            "<h3>接口约定</h3>"
+            "<h2>12 月灰度节奏</h2>"
+        )
+        out, entries = assign_heading_ids(body)
+        toc, _ = build_toc(entries)
+
+        self.assertIn('<span class="fl-badge">01</span>需求简述</h2>', out)
+        self.assertNotIn("01</span>1.", out)
+        self.assertIn('<h3 id="sec-1" class="fl-1 has-num"><span class="sub-num">1.1</span>功能概述</h3>', out)
+        self.assertIn('<h3 id="sec-3" class="fl-2 has-num"><span class="sub-num">2.1</span>数据库变更</h3>', out)
+        self.assertNotIn("2.1</span>2.1", out)
+        self.assertIn('<h3 id="sec-4" class="fl-2 has-num"><span class="sub-num">2.2</span>接口约定</h3>', out)
+        self.assertIn('<span class="fl-badge">03</span>12 月灰度节奏</h2>', out)
+
+        self.assertIn('<span class="tnum">01</span><span class="lbl">需求简述</span>', toc)
+        self.assertIn('<span class="tnum">1.1</span><span class="lbl">功能概述</span>', toc)
+        self.assertIn('<span class="tnum">02</span><span class="lbl">方案设计</span>', toc)
+        self.assertIn('<span class="tnum">2.1</span><span class="lbl">数据库变更</span>', toc)
+        self.assertIn('<span class="tnum">2.2</span><span class="lbl">接口约定</span>', toc)
+        self.assertIn('<span class="tnum">03</span><span class="lbl">12 月灰度节奏</span>', toc)
+
+    def test_adjacent_callouts_split_flow_links_and_doc_summary(self):
+        md = """# 问诊转化方案
+
+> **原始素材**：`demo.png`  
+> **核心目标**：验证 AB 分流对转化率的影响
+
+> [!FLOW] 方案主链路
+> - 01 AB 分流 -> 02 实验组 A
+> - 01 AB 分流 -> 03 实验组 B
+
+## AB 分流
+
+> [!IMPORTANT] 约束
+> 仅新客生效。
+
+> [!EXAMPLE] 算例
+> 86.97 × 0.98 = 85.23
+
+> [!RAW] 原图备查
+> 原文内容
+
+## 实验组 A
+
+## 实验组 B
+"""
+        with tempfile.TemporaryDirectory(prefix="doc2html-flow-") as tmp:
+            src = pathlib.Path(tmp) / "in.md"
+            out = pathlib.Path(tmp) / "out.html"
+            src.write_text(md, encoding="utf-8")
+            convert([str(src)], argparse.Namespace(
+                output=str(out), title=None, subtitle=None, accent="#4f46e5",
+                assets_base=None, link_images=False,
+            ))
+            page = out.read_text(encoding="utf-8")
+
+        self.assertIn('<div class="doc-summary">', page)
+        self.assertIn('<span class="ds-k">原始素材</span>', page)
+        self.assertIn('<div class="flow-card">', page)
+        self.assertIn('<a class="flow-node flow-link fl-1" href="#sec-0"><span class="fn-num">01</span><span class="fn-txt">AB 分流</span></a>', page)
+        self.assertIn('<a class="flow-node flow-link fl-2" href="#sec-1"><span class="fn-num">02</span><span class="fn-txt">实验组 A</span></a>', page)
+        self.assertIn('<a class="flow-node flow-link fl-3" href="#sec-2"><span class="fn-num">03</span><span class="fn-txt">实验组 B</span></a>', page)
+        self.assertIn('<div class="callout important">', page)
+        self.assertIn('<div class="callout example">', page)
+        self.assertIn('<details class="raw-quote">', page)
+        self.assertNotIn("[!EXAMPLE]", page)
+        self.assertNotIn("[!RAW]", page)
+
+    def test_split_adjacent_callouts_ignores_fenced_code(self):
+        src = "```md\n> a\n\n> [!NOTE] keep\n```\n"
+        self.assertEqual(split_adjacent_callouts(src), src)
+        self.assertNotIn("doc-summary", enhance_doc_summary("<blockquote><p>普通引用</p></blockquote>"))
+        self.assertEqual(link_flow_nodes("<p>plain</p>", []), "<p>plain</p>")
 
 
 @unittest.skipIf(sync_playwright is None, "Browser layout checks require Playwright")
