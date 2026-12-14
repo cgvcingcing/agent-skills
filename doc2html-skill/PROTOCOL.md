@@ -1,4 +1,4 @@
-# doc-to-html 平台适配协议（PROTOCOL v1.8）
+# doc-to-html 平台适配协议（PROTOCOL v1.9）
 
 本文件是 doc2html-skill 的**契约**：定义同一份技能如何映射到 Claude Code、Codex、ZCode、DSH、Antigravity 五个平台，以及各平台副本必须遵守的路径与接口规则。改动任何一侧（SKILL.md / prompt / 脚本 CLI）前先读本文件。
 
@@ -69,3 +69,4 @@ md2html.py INPUT.md [MORE.md ...] [-o OUTPUT.html] [--title T] [--subtitle S]
 - PROTOCOL v1.6（2026-12-02）：新增 Antigravity 平台映射（`~/.gemini/config/skills/doc-to-html/`，与其余原生入口共用同一份 SKILL.md），脚本发现顺序补入 Antigravity 目录。CLI 参数与产物不变。
 - PROTOCOL v1.7（2026-12-10）：新增树外输出与零污染强约束（Out-of-Tree Output）——临时与中间产物一律隔离在系统临时目录（`mktemp -d`）并在交付后清理；最终 HTML 只写入用户明确指定的路径（未指定先确认），严禁污染当前项目、代码仓或技能目录。CLI 参数保持向后兼容不变。
 - PROTOCOL v1.8（2026-12-11）：产物排版升级（CLI 参数与零外链约束不变）——脚本新增表格列宽自适应（短值列/操作列/数值列自动不换行、超宽多列表表头折行与左侧标识列智能冻结）、`h4` 楼层配色、GFM 语义提示框（`[!IMPORTANT]`/`[!WARNING]`/`[!EXAMPLE]`/`[!TIP]`/`[!NOTE]`）、`[!RAW]` 折叠逐字稿与 `def_list` 参数定义卡片，并修复 `--accent` 占位符替换顺序缺陷；同步升级 SKILL.md 与 Codex prompt 的重要规则结构化整理规范。
+- PROTOCOL v1.9（2026-12-14）：补齐内容范围裁剪与禁止越界增补规范（CLI 参数与离线渲染契约向后兼容不变）——明确默认跳过标题/语义清晰的非方案背景与历史复盘板块（不回捞背景约束，生效范围严格以方案正文为准），后台/原型截图按改动锚定去噪（存量配置结构仅保留 1–2 条代表样例）；严禁新增原文不存在的评审/待确认/笔误汇总等衍生章节，`> [!WARNING]` 仅用于原文明确写明的待补充项或边界提醒，默认标题由 `注意 / 待确认` 调整为 `注意 / 边界提醒`；同步更新 SKILL.md、Codex prompt、style-guide.md 与单测。

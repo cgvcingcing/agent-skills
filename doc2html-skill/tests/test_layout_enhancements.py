@@ -117,7 +117,7 @@ class RuleComponentsAndAccentTests(unittest.TestCase):
         self.assertIn('<div class="callout important">', out)
         self.assertIn("<span>核心强约束</span>", out)
         self.assertIn('<div class="callout warning">', out)
-        self.assertIn("<span>注意 / 待确认</span>", out)
+        self.assertIn("<span>注意 / 边界提醒</span>", out)
         self.assertIn("<p>挽留弹窗样式及字段待补充</p>", out)
         self.assertIn('<div class="callout example">', out)
         self.assertIn('<details class="raw-quote">', out)

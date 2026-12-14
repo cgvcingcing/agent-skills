@@ -60,7 +60,7 @@ NUMERIC_CELL_RE = re.compile(
 CALLOUT_META = {
     "IMPORTANT": ("important", "约束", "核心约束"),
     "CAUTION": ("important", "风险", "高风险提示"),
-    "WARNING": ("warning", "注意", "注意 / 待确认"),
+    "WARNING": ("warning", "注意", "注意 / 边界提醒"),
     "EXAMPLE": ("example", "示例", "计算示例 / 场景试算"),
     "TIP": ("tip", "提示", "实践提示"),
     "NOTE": ("note", "说明", "补充说明"),
