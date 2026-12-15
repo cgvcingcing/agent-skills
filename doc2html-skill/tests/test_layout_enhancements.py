@@ -429,6 +429,16 @@ class BrowserTableLayoutTests(unittest.TestCase):
                     page.wait_for_function("document.querySelector('.image-viewer').open")
                     self.assertEqual(page.locator("#iv-title").text_content(), "APP · 商详页")
                     page.keyboard.press("Escape")
+                    # 窄屏下自动折为单列且无横向溢出
+                    page.set_viewport_size({"width": 390, "height": 844})
+                    mobile_boxes = page.evaluate("""() => {
+                        return Array.from(document.querySelectorAll('.cell-img')).map(el => {
+                            const r = el.getBoundingClientRect();
+                            return {x: r.x, y: r.y, w: r.width, h: r.height};
+                        });
+                    }""")
+                    self.assertGreater(mobile_boxes[1]["y"], mobile_boxes[0]["y"] + mobile_boxes[0]["h"] - 1)
+                    self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
                     # 打印模式下取消表内缩略图 max-height 限制
                     page.emulate_media(media="print")
                     self.assertEqual(

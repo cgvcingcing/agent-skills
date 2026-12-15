@@ -1099,7 +1099,7 @@ figcaption{color:#9aa0b5;font-size:12.5px;text-align:center;margin-top:8px}
 .foot{margin-top:70px;padding-top:18px;border-top:1px solid var(--line);color:#9aa0b5;font-size:12.5px;text-align:center}
 @media print{.sidebar,#side-toggle,#totop,.tw-hint{display:none}.main{margin-left:0}.wrap{max-width:100%;padding:0}.tw,pre{overflow:visible;box-shadow:none}body{background:#fff}h2,h4{break-after:avoid}tr,pre,.callout,.def-card,.flow-card,.doc-summary{break-inside:avoid}table.tbl-wide.sticky-active th.sticky-col,table.tbl-wide.sticky-active td.sticky-col{position:static!important;left:auto!important;box-shadow:none!important}details.docmeta{display:block}details.docmeta[open] summary{display:none}}
 @media (max-width:1020px){.sidebar{position:static;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--line);transform:none}#side-toggle{display:none}#toc{display:none}.main{margin-left:0;transition:none}.wrap{padding:34px 22px 60px}body.side-hidden .sidebar{transform:none}body.side-hidden .main{margin-left:0}}
-@media (max-width:740px){.doc-summary{grid-template-columns:1fr;gap:3px}.doc-summary .ds-k{margin-top:6px}.doc-summary .ds-k:first-child{margin-top:0}.cell-img-grid{grid-template-columns:1fr}}
+@media (max-width:740px){.doc-summary{grid-template-columns:1fr;gap:3px}.doc-summary .ds-k{margin-top:6px}.doc-summary .ds-k:first-child{margin-top:0}}
 """
 
 CSS += """
@@ -1133,6 +1133,7 @@ body.image-preview-open{overflow:hidden}
 .iv-loading{position:absolute;inset:0;display:grid;place-items:center;color:#64748b}
 .iv-loading[hidden]{display:none}
 .iv-help{margin:0;text-align:center;color:#cbd5e1;font-size:12px;line-height:1.5}
+@media(max-width:740px){.cell-img-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.image-viewer{padding:10px;gap:10px}.iv-toolbar{gap:8px}.iv-title{flex-basis:100%;font-size:14px}.iv-controls{width:100%;gap:6px}.image-viewer button{padding:7px 9px}.iv-controls .iv-close{margin-left:auto}}
 @media print{.image-viewer,.image-open{display:none!important}body.image-preview-open{overflow:visible}.content .image-preview img,.content td .image-preview img,.content .cell-img .image-preview img{max-height:none;cursor:auto}.source-panel{border:0;padding:0}}
 """
