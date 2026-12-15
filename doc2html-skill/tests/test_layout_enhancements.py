@@ -10,6 +10,7 @@ from scripts.md2html import (
     build_toc,
     convert,
     enhance_callouts,
+    enhance_cell_images,
     enhance_def_lists,
     enhance_doc_summary,
     enhance_tables,
@@ -106,6 +107,53 @@ class TableEnhancementTests(unittest.TestCase):
 
         merged = '<table><tr><th colspan="2">合并</th></tr><tr><td>A</td><td>B</td></tr></table>'
         self.assertEqual(enhance_tables(merged), merged)
+
+    def test_table_image_column_protection_and_cell_img_grid_grouping(self):
+        svg_a = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="480"><rect width="320" height="480" fill="#eef2ff"/></svg>'
+        svg_b = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="480"><rect width="320" height="480" fill="#ecfdf5"/></svg>'
+        md = """# 多端对比表
+
+| 页面 | 参考截图 |
+| --- | --- |
+| 商详页 | ![APP · 商详](a.svg) ![小程序 · 商详](b.svg) |
+| 购物车 | ![单图示例](a.svg) |
+| 链接图 | <a href="https://example.com"><img src="a.svg" alt="链接A"></a> <a href="https://example.com"><img src="b.svg" alt="链接B"></a> |
+
+| 页面 | 操作行为 | 统一规则与端侧差异 |
+| --- | --- | --- |
+| 商详页 | 点击加入购物车 | 规则文本<br><br>![APP · 无该品](a.svg)<br>![小程序 · 无该品](b.svg) |
+"""
+        with tempfile.TemporaryDirectory(prefix="doc2html-cellimg-") as tmp:
+            root = pathlib.Path(tmp)
+            (root / "a.svg").write_text(svg_a, encoding="utf-8")
+            (root / "b.svg").write_text(svg_b, encoding="utf-8")
+            src = root / "in.md"
+            out = root / "out.html"
+            src.write_text(md, encoding="utf-8")
+            convert([str(src)], argparse.Namespace(
+                output=str(out), title=None, subtitle=None, accent="#4f46e5",
+                assets_base=str(root), link_images=False,
+            ))
+            page = out.read_text(encoding="utf-8")
+
+        # 含图列不能被误判为短值列 col-nowrap / col-fit
+        self.assertRegex(page, r'<th(?![^>]*col-nowrap)[^>]*>参考截图</th>')
+        self.assertNotRegex(page, r'<th[^>]*\bcol-fit\b[^>]*>参考截图</th>')
+        # 双图自动归组为 2 列并排网格并带 alt 图注
+        self.assertEqual(page.count('<div class="cell-img-grid">'), 2)
+        self.assertIn("<figcaption>APP · 商详</figcaption>", page)
+        self.assertIn("<figcaption>小程序 · 商详</figcaption>", page)
+        self.assertIn("<figcaption>APP · 无该品</figcaption>", page)
+        self.assertIn("<figcaption>小程序 · 无该品</figcaption>", page)
+        # 紧邻网格前的多余 <br> 被清理
+        self.assertIn('规则文本<div class="cell-img-grid">', page)
+        # 单图与带链接图片不归组
+        self.assertNotIn("<figcaption>单图示例</figcaption>", page)
+        self.assertNotIn("<figcaption>链接A</figcaption>", page)
+        # 无 alt 图片不渲染空 figcaption
+        no_alt = enhance_cell_images('<table><tr><td><img src="x.png" alt=""> <img src="y.png"></td></tr></table>')
+        self.assertIn('<div class="cell-img-grid">', no_alt)
+        self.assertNotIn("<figcaption>", no_alt)
 
 
 class RuleComponentsAndAccentTests(unittest.TestCase):
@@ -331,6 +379,62 @@ class BrowserTableLayoutTests(unittest.TestCase):
                     for item in heights:
                         # Single line + top/bottom padding (~16-18px) stays well under 2 lines + padding
                         self.assertLess(item["height"], item["lineHeight"] * 1.9 + 18, item)
+                finally:
+                    browser.close()
+
+    def test_cell_image_grid_renders_side_by_side_and_opens_viewer(self):
+        svg_a = '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="600"><rect width="360" height="600" fill="#dbeafe"/></svg>'
+        svg_b = '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="600"><rect width="360" height="600" fill="#dcfce7"/></svg>'
+        md = """# 表格并排图浏览器校验
+
+| 页面 | 操作行为 | 统一规则与端侧差异 |
+| --- | --- | --- |
+| 商详页 | 点击加入购物车 | 规则文本<br><br>![APP · 商详页](a.svg) ![小程序 · 商详页](b.svg) |
+"""
+        with tempfile.TemporaryDirectory(prefix="doc2html-pw-cellimg-") as tmp:
+            root = pathlib.Path(tmp)
+            (root / "a.svg").write_text(svg_a, encoding="utf-8")
+            (root / "b.svg").write_text(svg_b, encoding="utf-8")
+            src = root / "in.md"
+            out = root / "out.html"
+            src.write_text(md, encoding="utf-8")
+            convert([str(src)], argparse.Namespace(
+                output=str(out), title=None, subtitle=None, accent="#4f46e5",
+                assets_base=str(root), link_images=False,
+            ))
+            with sync_playwright() as p:
+                executable = os.environ.get("DOC2HTML_TEST_BROWSER")
+                try:
+                    browser = p.chromium.launch(
+                        headless=True, **({"executable_path": executable} if executable else {})
+                    )
+                except Exception as error:
+                    raise unittest.SkipTest(f"Chromium unavailable: {error}")
+                try:
+                    page = browser.new_page(viewport={"width": 1440, "height": 900})
+                    page.goto(out.as_uri(), wait_until="load")
+                    self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+                    boxes = page.evaluate("""() => {
+                        return Array.from(document.querySelectorAll('.cell-img')).map(el => {
+                            const r = el.getBoundingClientRect();
+                            return {x: r.x, y: r.y, w: r.width, h: r.height};
+                        });
+                    }""")
+                    self.assertEqual(len(boxes), 2)
+                    # 两张图同一行并排呈现
+                    self.assertAlmostEqual(boxes[0]["y"], boxes[1]["y"], delta=2)
+                    self.assertGreater(boxes[1]["x"], boxes[0]["x"] + boxes[0]["w"] - 1)
+                    # 点击查看大图可正常打开独立预览并显示端标标题
+                    page.locator(".cell-img .image-open").first.click()
+                    page.wait_for_function("document.querySelector('.image-viewer').open")
+                    self.assertEqual(page.locator("#iv-title").text_content(), "APP · 商详页")
+                    page.keyboard.press("Escape")
+                    # 打印模式下取消表内缩略图 max-height 限制
+                    page.emulate_media(media="print")
+                    self.assertEqual(
+                        page.locator(".cell-img img").first.evaluate("el => getComputedStyle(el).maxHeight"),
+                        "none",
+                    )
                 finally:
                     browser.close()
 

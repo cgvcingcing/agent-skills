@@ -5,7 +5,7 @@
 特性：
   - 侧栏目录（h2/h3 有序分层编号与竖向导轨线，滚动高亮；h2 分组可折叠、整栏可收起）+ 回到顶部 + 打印样式
   - 分节楼层配色：各 h2 章节循环套用 8 色楼层色，标题带楼层号徽标，h3 同步层级编号，侧栏目录与 h4 联动标色
-  - 表格自适应列宽：短值列/操作列/数值列自动防断行，超宽多列表支持长表头温和折行与左侧标识列智能冻结
+  - 表格自适应列宽：短值列/操作列/数值列自动防断行，超宽多列表支持长表头温和折行与左侧标识列智能冻结；含图列自动保护，单元格内相邻多图自动 2 列并排展示并附带 `alt` 图注
   - 规则与主线表达增强：支持 h4 小节标题、文首键值摘要卡、[!FLOW] 可跳转主线链路条、GFM 语义提示框（[!IMPORTANT]/[!WARNING]/[!EXAMPLE]/[!TIP]/[!NOTE]）、[!RAW] 折叠逐字稿与单列紧凑定义列表
   - SQL/JSON/JS/Python/Bash 轻量语法高亮
   - 本地图片默认 base64 内嵌（--link-images 可关闭），外链图片原样保留；大图支持独立预览、缩放与拖动
@@ -45,6 +45,14 @@ BLOCKQUOTE_TOKEN_RE = re.compile(r"</?blockquote\b[^>]*>", re.I)
 TABLE_TOKEN_RE = re.compile(r"</?table\b[^>]*>", re.I)
 TR_RE = re.compile(r"<tr\b[^>]*>.*?</tr>", re.S | re.I)
 CELL_RE = re.compile(r"<(t[hd])\b([^>]*)>(.*?)</\1>", re.S | re.I)
+TD_RE = re.compile(r"(<td\b[^>]*>)([\s\S]*?)(</td>)", re.I)
+LINK_OR_IMG_RE = re.compile(
+    r'''(<a\b[^>]*>[\s\S]*?</a>)|(<img\b(?:"[^"]*"|'[^']*'|[^'"<>])*>)''',
+    re.I,
+)
+BR_WS_ONLY_RE = re.compile(r"^(?:\s|<br\s*/?>)*$", re.I)
+TRAILING_BR_RE = re.compile(r"(?:\s*<br\s*/?>\s*)+$", re.I)
+LEADING_BR_RE = re.compile(r"^\s*<br\s*/?>\s*", re.I)
 CODE_INLINE_RE = re.compile(r"<code\b([^>]*)>(.*?)</code>", re.S | re.I)
 DL_RE = re.compile(r"<dl\b[^>]*>(.*?)</dl>", re.S | re.I)
 DT_DD_RE = re.compile(r"<(dt|dd)\b[^>]*>(.*?)</\1>", re.S | re.I)
@@ -509,21 +517,23 @@ def enhance_tables(body: str) -> str:
         for c in range(ncols):
             h_text = _plain_text(header_cells[c][2]) if header_cells else ""
             h_w = _display_width(h_text)
+            has_img = any(IMG_RE.search(r[c][2]) for r in body_rows)
             texts = [_plain_text(r[c][2]) for r in body_rows]
             widths = [_display_width(t) for t in texts]
             max_w = max(widths, default=0)
             sorted_w = sorted(widths)
             median_w = sorted_w[len(sorted_w) // 2] if sorted_w else 0
             non_empty = [t for t in texts if t not in PLACEHOLDER_CELLS]
-            is_num = bool(non_empty) and all(_is_numeric_cell(t) for t in non_empty) and max_w <= 22
-            is_short = (max_w <= 16 and h_w <= 20) or is_num
-            is_semi_short = (not is_short) and (median_w <= 14) and (max_w <= 34)
-            is_long = max_w >= 38
+            is_num = (not has_img) and bool(non_empty) and all(_is_numeric_cell(t) for t in non_empty) and max_w <= 22
+            is_short = (not has_img) and ((max_w <= 16 and h_w <= 20) or is_num)
+            is_semi_short = (not has_img) and (not is_short) and (median_w <= 14) and (max_w <= 34)
+            is_long = (max_w >= 38) or has_img
             is_mid = (not is_short) and (not is_semi_short) and (not is_long) and (max_w >= 17)
             col_stats.append({
                 "h_w": h_w,
                 "max_w": max_w,
                 "median_w": median_w,
+                "has_img": has_img,
                 "num": is_num,
                 "nowrap": is_short,
                 "semi_short": is_semi_short,
@@ -535,10 +545,11 @@ def enhance_tables(body: str) -> str:
         has_long_col = any(st["long"] for st in col_stats)
 
         sticky_cols: list[int] = []
-        if is_wide_table and col_stats[0]["median_w"] <= 18:
+        if is_wide_table and not col_stats[0]["has_img"] and col_stats[0]["median_w"] <= 18:
             sticky_cols.append(0)
             if (
                 ncols >= 7
+                and not col_stats[1]["has_img"]
                 and col_stats[1]["nowrap"]
                 and not col_stats[1]["num"]
                 and col_stats[1]["max_w"] <= 12
@@ -801,6 +812,93 @@ def embed_images(body: str, base_dir: pathlib.Path, embed: bool) -> str:
     return IMG_RE.sub(repl, body)
 
 
+def _extract_img_alt(img_tag: str) -> str:
+    class AltParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.alt = ""
+
+        def handle_starttag(self, tag, attrs):
+            if tag.lower() == "img":
+                self.alt = dict(attrs).get("alt") or ""
+
+    parser = AltParser()
+    parser.feed(img_tag)
+    return parser.alt.strip()
+
+
+def _group_images_in_cell(inner: str) -> str:
+    """将单元格内相邻的 ≥2 张非链接图片归组为 2 列并排网格，并以 alt 作为卡片顶部图注。"""
+    if "<td" in inner.lower() or not IMG_RE.search(inner):
+        return inner
+    matches = list(LINK_OR_IMG_RE.finditer(inner))
+    if sum(1 for m in matches if m.group(2)) < 2:
+        return inner
+
+    out: list[str] = []
+    cursor = 0
+    run: list[re.Match] = []
+    trim_next_leading_br = False
+
+    def append_text(segment: str) -> None:
+        nonlocal trim_next_leading_br
+        if trim_next_leading_br:
+            segment = LEADING_BR_RE.sub("", segment, count=1)
+            trim_next_leading_br = False
+        out.append(segment)
+
+    def flush_run() -> None:
+        nonlocal cursor, run, trim_next_leading_br
+        if not run:
+            return
+        if len(run) == 1:
+            append_text(inner[cursor:run[0].end()])
+            cursor = run[0].end()
+            run = []
+            return
+        prefix = TRAILING_BR_RE.sub("", inner[cursor:run[0].start()])
+        append_text(prefix)
+        cards: list[str] = []
+        for im in run:
+            img_html = im.group(2)
+            alt = _extract_img_alt(img_html)
+            cap = f"<figcaption>{html.escape(alt)}</figcaption>" if alt else ""
+            cards.append(f'<figure class="cell-img">{cap}{img_html}</figure>')
+        out.append(f'<div class="cell-img-grid">{"".join(cards)}</div>')
+        cursor = run[-1].end()
+        run = []
+        trim_next_leading_br = True
+
+    for m in matches:
+        if m.group(1):
+            flush_run()
+            append_text(inner[cursor:m.end()])
+            cursor = m.end()
+            continue
+        if run:
+            gap = inner[run[-1].end():m.start()]
+            if BR_WS_ONLY_RE.match(gap):
+                run.append(m)
+            else:
+                flush_run()
+                run = [m]
+        else:
+            run = [m]
+
+    flush_run()
+    if cursor < len(inner):
+        append_text(inner[cursor:])
+    return "".join(out)
+
+
+def enhance_cell_images(body: str) -> str:
+    """将表格单元格内相邻多图归组为 2 列并排对比网格，单图与带链接图片保持原样。"""
+    def repl(m: re.Match) -> str:
+        return f"{m.group(1)}{_group_images_in_cell(m.group(2))}{m.group(3)}"
+
+    return TD_RE.sub(repl, body)
+
+
 def build_chips(sources: list[str], raw_text: str) -> str:
     n_chars = len(re.sub(r"\s", "", raw_text))
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -1001,7 +1099,7 @@ figcaption{color:#9aa0b5;font-size:12.5px;text-align:center;margin-top:8px}
 .foot{margin-top:70px;padding-top:18px;border-top:1px solid var(--line);color:#9aa0b5;font-size:12.5px;text-align:center}
 @media print{.sidebar,#side-toggle,#totop,.tw-hint{display:none}.main{margin-left:0}.wrap{max-width:100%;padding:0}.tw,pre{overflow:visible;box-shadow:none}body{background:#fff}h2,h4{break-after:avoid}tr,pre,.callout,.def-card,.flow-card,.doc-summary{break-inside:avoid}table.tbl-wide.sticky-active th.sticky-col,table.tbl-wide.sticky-active td.sticky-col{position:static!important;left:auto!important;box-shadow:none!important}details.docmeta{display:block}details.docmeta[open] summary{display:none}}
 @media (max-width:1020px){.sidebar{position:static;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--line);transform:none}#side-toggle{display:none}#toc{display:none}.main{margin-left:0;transition:none}.wrap{padding:34px 22px 60px}body.side-hidden .sidebar{transform:none}body.side-hidden .main{margin-left:0}}
-@media (max-width:740px){.doc-summary{grid-template-columns:1fr;gap:3px}.doc-summary .ds-k{margin-top:6px}.doc-summary .ds-k:first-child{margin-top:0}}
+@media (max-width:740px){.doc-summary{grid-template-columns:1fr;gap:3px}.doc-summary .ds-k{margin-top:6px}.doc-summary .ds-k:first-child{margin-top:0}.cell-img-grid{grid-template-columns:1fr}}
 """
 
 CSS += """
@@ -1011,6 +1109,13 @@ CSS += """
 .content .image-preview img{display:block;max-width:100%;max-height:70vh;width:auto;height:auto;object-fit:contain;margin:0 auto;cursor:zoom-in}
 .image-open{display:block;margin:10px 0 0 auto;border:1px solid var(--line);border-radius:8px;padding:6px 12px;background:#fff;color:var(--accent);font:inherit;font-size:13px;cursor:pointer}
 .image-open:hover{background:var(--soft)}
+.cell-img-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0 2px}
+.cell-img{margin:0;padding:8px;border:1px solid var(--line);border-radius:10px;background:#fafbfe;display:flex;flex-direction:column;gap:6px;break-inside:avoid}
+.cell-img figcaption{margin:0;padding:0 2px 5px;border-bottom:1px solid var(--line);color:#3c4352;font-size:12px;font-weight:600;text-align:left;line-height:1.4;overflow-wrap:anywhere}
+.cell-img .image-preview{flex:1;display:flex;flex-direction:column;justify-content:space-between;background:transparent;border-radius:8px}
+.content td .image-preview img{max-height:260px}
+.content .cell-img .image-preview img{max-height:220px;border-radius:8px}
+.content td .image-open{margin-top:6px;padding:4px 10px;font-size:12px}
 .image-open:focus-visible,.image-viewer button:focus-visible{outline:3px solid #a5b4fc;outline-offset:3px}
 body.image-preview-open{overflow:hidden}
 .image-viewer{position:fixed;inset:0;width:100%;max-width:none;height:100vh;height:100dvh;max-height:none;margin:0;padding:16px;border:0;background:#111827;color:#f8fafc;gap:12px}
@@ -1029,7 +1134,7 @@ body.image-preview-open{overflow:hidden}
 .iv-loading[hidden]{display:none}
 .iv-help{margin:0;text-align:center;color:#cbd5e1;font-size:12px;line-height:1.5}
 @media(max-width:600px){.image-viewer{padding:10px;gap:10px}.iv-toolbar{gap:8px}.iv-title{flex-basis:100%;font-size:14px}.iv-controls{width:100%;gap:6px}.image-viewer button{padding:7px 9px}.iv-controls .iv-close{margin-left:auto}}
-@media print{.image-viewer,.image-open{display:none!important}body.image-preview-open{overflow:visible}.content .image-preview img{max-height:none;cursor:auto}.source-panel{border:0;padding:0}}
+@media print{.image-viewer,.image-open{display:none!important}body.image-preview-open{overflow:visible}.content .image-preview img,.content td .image-preview img,.content .cell-img .image-preview img{max-height:none;cursor:auto}.source-panel{border:0;padding:0}}
 """
 
 JS = r"""
@@ -1374,6 +1479,7 @@ def convert(inputs: list[str], args) -> pathlib.Path:
 
     assets_base = pathlib.Path(args.assets_base).expanduser() if args.assets_base else pathlib.Path(inputs[0]).expanduser().resolve().parent
     body = embed_images(body, assets_base, embed=not args.link_images)
+    body = enhance_cell_images(body)
 
     m1 = re.search(r"<h1>(.*?)</h1>", body)
     default_title = html.unescape(re.sub(r"<[^>]+>", "", m1.group(1))).strip() if m1 else pathlib.Path(inputs[0]).stem
