@@ -157,6 +157,33 @@ class TableEnhancementTests(unittest.TestCase):
 
 
 class RuleComponentsAndAccentTests(unittest.TestCase):
+    def test_function_details_render_as_nested_list(self):
+        md = """## 功能规则
+
+- **结果提示**
+    - 提交成功后展示「已提交」。
+    - 提示文案读取 `通知配置 / 提交结果`。
+- **关闭方式**：支持手动关闭提示。
+"""
+        with tempfile.TemporaryDirectory(prefix="doc2html-rules-") as tmp:
+            src = pathlib.Path(tmp) / "in.md"
+            out = pathlib.Path(tmp) / "out.html"
+            src.write_text(md, encoding="utf-8")
+            convert([str(src)], argparse.Namespace(
+                output=str(out), title=None, subtitle=None, accent="#4f46e5",
+                assets_base=None, link_images=False,
+            ))
+            page = out.read_text(encoding="utf-8")
+
+        self.assertIn(
+            '<li><strong>结果提示</strong><ul>\n'
+            '<li>提交成功后展示「已提交」。</li>\n'
+            '<li>提示文案读取 <code>通知配置 / 提交结果</code>。</li>\n'
+            '</ul>\n</li>\n'
+            '<li><strong>关闭方式</strong>：支持手动关闭提示。</li>',
+            page,
+        )
+
     def test_callouts_and_raw_quote_rendering(self):
         body = (
             "<blockquote><p>[!IMPORTANT] 核心强约束\n仅新客生效，首笔提交锁定让利。</p></blockquote>\n"

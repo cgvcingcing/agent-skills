@@ -975,7 +975,8 @@ h4.fl-1{border-left-color:var(--f1)}h4.fl-2{border-left-color:var(--f2)}h4.fl-3{
 p{margin:12px 0}
 ul,ol{padding-left:22px;margin:12px 0 16px}
 li{margin:8px 0;line-height:1.8}
-li>ul,li>ol{margin:6px 0 8px}
+.content li>:is(ul,ol){margin:4px 0 0}
+.content li>:is(ul,ol)>li{margin:4px 0}
 li::marker{color:#8c93a8;font-weight:600}
 a{color:var(--accent);text-decoration:none;border-bottom:1px solid #d8dcfa}
 a:hover{border-bottom-color:var(--accent)}
